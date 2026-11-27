@@ -37,6 +37,24 @@ describe('data page', () => {
     expect(screen.getByText(/略過錯誤 1 筆/)).toBeInTheDocument()
   })
 
+  it('imports a bank statement after choosing the account', async () => {
+    signIn()
+    renderApp('/data')
+    // 合成的中信格式（欄名尚未以實際檔案驗證）
+    const csv = ['帳號：****1234', '日期,摘要,扣款金額,轉入／匯款金額,帳戶餘額,備註', `${today},超商,65,,1000,銀行明細測試`].join('\n')
+    await userEvent.upload(await screen.findByLabelText('選擇 CSV 檔'), new File([csv], 'ctbc.csv', { type: 'text/csv' }))
+    expect(await screen.findByText(/檔案沒有「帳戶」欄位/)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('combobox', { name: '匯入到帳戶' }))
+    await userEvent.click(await screen.findByRole('option', { name: '現金錢包' }))
+    expect(await screen.findByText('已辨識：中國信託匯出格式')).toBeInTheDocument()
+    expect(screen.getByText(/尚未以個人網銀的實際匯出檔驗證/)).toBeInTheDocument()
+    expect(screen.getByText(/略過檔案開頭 1 列說明文字/)).toBeInTheDocument()
+
+    await userEvent.click(await screen.findByRole('button', { name: '匯入 1 筆' }))
+    expect(await screen.findByText('已匯入 1 筆收支')).toBeInTheDocument()
+  })
+
   it('restores a backup after confirmation', async () => {
     signIn()
     const other = createMockTransport({ latencyMs: 0 })

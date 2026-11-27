@@ -184,6 +184,9 @@ export function createMockTransport({ latencyMs = 300, db = createDb(), publicRe
           dryRun: b.dry_run !== false,
           skipDuplicates: b.skip_duplicates !== false,
           createCategories: b.create_categories !== false,
+          defaultAccountId: (b.default_account_id as string) || null,
+          defaultExpenseCategoryId: (b.default_expense_category_id as string) || null,
+          defaultIncomeCategoryId: (b.default_income_category_id as string) || null,
         }),
       )
     } catch (e) {

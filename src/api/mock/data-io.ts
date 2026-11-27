@@ -7,8 +7,13 @@
 import {
   BACKUP_FORMAT,
   BACKUP_VERSION,
+  BANK_AMOUNT_COLUMNS,
+  BANK_FORMATS,
+  IGNORED_HEADERS,
   IMPORT_LIMITS,
   TX_CSV_COLUMNS,
+  type BankCsvKey,
+  type BankFormat,
   type TxCsvKey,
 } from '@/features/data/format'
 import { guardFormula, parseCsv, toCsv, unguardFormula } from '@/lib/csv'
@@ -109,16 +114,21 @@ export function exportBackup(db: MockDb) {
   }
 }
 
-// ── 匯入收支 CSV ──
+// ── 匯入收支 CSV（含銀行明細）──
 
 export interface ImportOptions {
   dryRun: boolean
   skipDuplicates: boolean
   createCategories: boolean
+  /** 檔案沒有「帳戶」欄（或該列空白）時使用的帳戶 */
+  defaultAccountId?: string | null
+  /** 收入 / 支出列沒有分類時使用的分類 */
+  defaultExpenseCategoryId?: string | null
+  defaultIncomeCategoryId?: string | null
 }
 
 export interface ImportRowResult {
-  /** 試算表中的列號（標題為第 1 列） */
+  /** 檔案中的列號（第 1 列起算） */
   row: number
   status: 'ok' | 'duplicate' | 'error'
   messages: string[]
@@ -130,43 +140,114 @@ const dupKey = (t: Pick<TransactionRecord, 'date' | 'type' | 'account_id' | 'amo
 
 const nextId = (prefix: string, n: number, len: number) => `${prefix}_${String(n).padStart(len, '0')}`
 
-export function importTransactionsCsv(db: MockDb, content: string, opts: ImportOptions) {
-  if (new Blob([content]).size > IMPORT_LIMITS.maxBytes) throw new ImportError(`檔案超過 ${IMPORT_LIMITS.maxBytes / 1024 / 1024} MB`)
-  const table = parseCsv(content).filter((r) => r.some((c) => c.trim() !== ''))
-  if (table.length < 2) throw new ImportError('檔案沒有資料列（第一列需為標題）')
-  if (table.length - 1 > IMPORT_LIMITS.maxRows) throw new ImportError(`一次最多匯入 ${IMPORT_LIMITS.maxRows.toLocaleString()} 筆`)
+type ImportKey = TxCsvKey | BankCsvKey
+const ALL_COLUMNS: { key: ImportKey; header: string; aliases: string[] }[] = [...TX_CSV_COLUMNS, ...BANK_AMOUNT_COLUMNS]
+const IGNORED = new Set(IGNORED_HEADERS.map(normHeader))
+/** 找標題列時最多往下看幾列（銀行檔開頭常有帳號、查詢期間等說明） */
+const HEADER_SCAN_ROWS = 30
 
-  // 標題對應
-  const index = new Map<TxCsvKey, number>()
-  const warnings: string[] = []
-  table[0].forEach((cell, i) => {
+function mapHeaders(cells: string[]) {
+  const index = new Map<ImportKey, number[]>()
+  const unknown: string[] = []
+  const duplicated: string[] = []
+  cells.forEach((cell, i) => {
     const h = normHeader(cell)
     if (!h) return
-    const col = TX_CSV_COLUMNS.find((c) => normHeader(c.header) === h || c.aliases.some((a) => normHeader(a) === h))
-    if (!col) warnings.push(`忽略未知欄位「${cell.trim()}」`)
-    else if (index.has(col.key)) warnings.push(`欄位「${col.header}」重複，只使用第一個`)
-    else index.set(col.key, i)
+    const col = ALL_COLUMNS.find((c) => normHeader(c.header) === h || c.aliases.some((a) => normHeader(a) === h))
+    if (!col) {
+      if (!IGNORED.has(h)) unknown.push(cell.trim())
+      return
+    }
+    const list = index.get(col.key) ?? []
+    if (list.length && col.key !== 'note') duplicated.push(col.header)
+    else index.set(col.key, [...list, i])
   })
-  const missing = TX_CSV_COLUMNS.filter((c) => c.required && !index.has(c.key)).map((c) => c.header)
-  if (missing.length) throw new ImportError(`缺少必要欄位：${missing.join('、')}（第一列需為標題，可下載範本對照）`)
+  const usable = index.has('date') && (index.has('amount') || index.has('withdrawal') || index.has('deposit'))
+  return { index, unknown, duplicated, usable }
+}
+
+export function detectBankFormat(headerCells: string[]): BankFormat | null {
+  const headers = new Set(headerCells.map(normHeader))
+  return BANK_FORMATS.find((f) => f.signature.every((alt) => alt.split('|').some((h) => headers.has(normHeader(h))))) ?? null
+}
+
+export function importTransactionsCsv(db: MockDb, content: string, opts: ImportOptions) {
+  if (new Blob([content]).size > IMPORT_LIMITS.maxBytes) throw new ImportError(`檔案超過 ${IMPORT_LIMITS.maxBytes / 1024 / 1024} MB`)
+  const table = parseCsv(content)
+  const isBlank = (r: string[]) => r.every((c) => c.trim() === '')
+
+  // 標題列：第一個含「日期」與「金額」（或「支出 / 存入」）的列
+  let headerAt = -1
+  let mapped: ReturnType<typeof mapHeaders> | undefined
+  for (let i = 0; i < Math.min(table.length, HEADER_SCAN_ROWS); i++) {
+    const m = mapHeaders(table[i])
+    if (m.usable) {
+      headerAt = i
+      mapped = m
+      break
+    }
+  }
+  if (!mapped) {
+    if (table.every(isBlank)) throw new ImportError('檔案是空的')
+    throw new ImportError('找不到標題列：需要「日期」與「金額」（或「支出金額 / 存入金額」）欄位，可下載範本對照')
+  }
+  const { index } = mapped
+  const dataRows = table.slice(headerAt + 1).map((cells, i) => ({ cells, row: headerAt + i + 2 })).filter((r) => !isBlank(r.cells))
+  if (!dataRows.length) throw new ImportError('檔案沒有資料列')
+  if (dataRows.length > IMPORT_LIMITS.maxRows) throw new ImportError(`一次最多匯入 ${IMPORT_LIMITS.maxRows.toLocaleString()} 筆`)
+
+  const defaultAccount = opts.defaultAccountId ? db.accounts.find((a) => a.id === opts.defaultAccountId) : undefined
+  if (opts.defaultAccountId && !defaultAccount) throw new ImportError('選擇的帳戶不存在')
+  if (!index.has('account') && !defaultAccount) throw new ImportError('檔案沒有「帳戶」欄位：請在匯入選項選擇要匯入到哪個帳戶')
+
+  const warnings: string[] = []
+  if (headerAt > 0) warnings.push(`略過檔案開頭 ${headerAt} 列說明文字，第 ${headerAt + 1} 列為標題`)
+  warnings.push(...mapped.unknown.map((h) => `忽略未知欄位「${h}」`))
+  warnings.push(...mapped.duplicated.map((h) => `欄位「${h}」重複，只使用第一個`))
+  const bank = detectBankFormat(table[headerAt])
 
   const work: MockDb = structuredClone(db)
   const existing = new Set(db.transactions.map(dupKey))
   const createdCategories: string[] = []
   const rows: ImportRowResult[] = []
   let imported = 0
+  const defaultCategory = (type: TxType) => {
+    const id = type === 'expense' ? opts.defaultExpenseCategoryId : type === 'income' ? opts.defaultIncomeCategoryId : null
+    return id ? work.categories.find((c) => c.id === id && c.kind === type) : undefined
+  }
 
-  table.slice(1).forEach((cells, i) => {
-    const get = (k: TxCsvKey) => (index.has(k) ? unguardFormula((cells[index.get(k)!] ?? '').trim()) : '')
-    const row = i + 2
+  for (const { cells, row } of dataRows) {
+    const cell = (i: number) => unguardFormula((cells[i] ?? '').trim())
+    const get = (k: ImportKey) => (index.has(k) ? cell(index.get(k)![0]) : '')
     const messages: string[] = []
 
     const date = parseDate(get('date'))
     if (!date) messages.push(get('date') ? `日期「${get('date')}」無法辨識` : '缺少日期')
 
-    const amountRaw = get('amount')
-    const signed = amountRaw ? parseAmount(amountRaw) : null
-    if (signed === null) messages.push(amountRaw ? `金額「${amountRaw}」格式不正確` : '缺少金額')
+    // 金額：單一「金額」欄（可帶正負號），或銀行明細的「支出 / 存入」兩欄
+    let signed: string | null = null
+    let amountShown = ''
+    if (index.has('amount')) {
+      const raw = get('amount')
+      amountShown = raw
+      signed = raw ? parseAmount(raw) : null
+      if (signed === null) messages.push(raw ? `金額「${raw}」格式不正確` : '缺少金額')
+    } else {
+      const parts: [string, string | null, string][] = (['withdrawal', 'deposit'] as const).map((k) => {
+        const raw = get(k)
+        return [raw, raw ? parseAmount(raw) : null, k]
+      })
+      const bad = parts.filter(([raw, v]) => raw && v === null)
+      const filled = parts.filter(([, v]) => v !== null && Number(v) !== 0)
+      if (bad.length) messages.push(...bad.map(([raw]) => `金額「${raw}」格式不正確`))
+      else if (filled.length > 1) messages.push('支出與存入同時有金額')
+      else if (!filled.length) messages.push('沒有金額（支出與存入都是空白）')
+      else {
+        const [raw, v, k] = filled[0]
+        amountShown = raw
+        signed = `${k === 'withdrawal' ? '-' : ''}${v!.replace(/^-/, '')}`
+      }
+    }
     const negative = !!signed?.startsWith('-')
     const amount = signed?.replace(/^-/, '') ?? ''
     if (signed !== null && Number(amount) === 0) messages.push('金額不可為 0')
@@ -176,9 +257,9 @@ export function importTransactionsCsv(db: MockDb, content: string, opts: ImportO
     if (typeRaw && !type) messages.push(`類型「${typeRaw}」需為 支出、收入 或 轉帳`)
     if (!typeRaw && signed !== null) type = negative ? 'expense' : 'income'
 
-    const accountName = get('account')
+    const accountName = get('account') || defaultAccount?.name || ''
     const account = work.accounts.find((a) => a.name === accountName)
-    if (!accountName) messages.push('缺少帳戶')
+    if (!accountName) messages.push('缺少帳戶（請在匯入選項選擇帳戶）')
     else if (!account) messages.push(`找不到帳戶「${accountName}」，請先在「帳戶」頁建立`)
 
     let toAccount: AccountRecord | undefined
@@ -195,7 +276,7 @@ export function importTransactionsCsv(db: MockDb, content: string, opts: ImportO
       }
     }
 
-    // 分類：「餐飲/午餐」或「餐飲 › 午餐」
+    // 分類：「餐飲/午餐」或「餐飲 › 午餐」；空白時用匯入選項的預設分類
     const categoryPath = get('category')
     const parts = categoryPath
       .split(/\s*[/›>]\s*/)
@@ -204,8 +285,10 @@ export function importTransactionsCsv(db: MockDb, content: string, opts: ImportO
     let category: CategoryRecord | undefined
     const toCreate: { name: string; parent: string | null }[] = []
     if (type && type !== 'transfer') {
-      if (!parts.length) messages.push('收入、支出需填分類')
-      else if (parts.length > 2) messages.push(`分類「${categoryPath}」最多兩層`)
+      if (!parts.length) {
+        category = defaultCategory(type)
+        if (!category) messages.push('收入、支出需填分類（或在匯入選項設定預設分類）')
+      } else if (parts.length > 2) messages.push(`分類「${categoryPath}」最多兩層`)
       else {
         const top = work.categories.find((c) => c.kind === type && !c.parent_id && c.name === parts[0])
         const child = parts[1] && top ? work.categories.find((c) => c.parent_id === top.id && c.name === parts[1]) : undefined
@@ -223,15 +306,15 @@ export function importTransactionsCsv(db: MockDb, content: string, opts: ImportO
     const preview = {
       date: date ?? get('date'),
       type: type ?? 'expense',
-      amount: signed === null ? amountRaw : amount, // 格式錯誤時顯示原始輸入
+      amount: signed === null ? amountShown : amount, // 格式錯誤時顯示原始輸入
       account: accountName,
-      category: parts.join('/'),
+      category: category ? categoryPathName(work, category.id) : parts.join('/'),
       to_account: get('to_account'),
       payee: get('payee'),
     }
     if (messages.length) {
       rows.push({ row, status: 'error', messages, data: preview })
-      return
+      continue
     }
 
     // 需要時自動建立分類
@@ -255,6 +338,11 @@ export function importTransactionsCsv(db: MockDb, content: string, opts: ImportO
       category = created
     }
 
+    // 多個備註欄（例如存摺備註、轉帳留言）合併
+    const note = (index.get('note') ?? [])
+      .map(cell)
+      .filter(Boolean)
+      .join(' / ')
     const body: Body = {
       date,
       type,
@@ -264,13 +352,13 @@ export function importTransactionsCsv(db: MockDb, content: string, opts: ImportO
       to_account_id: toAccount?.id ?? null,
       to_amount: toAmount,
       payee: get('payee'),
-      note: get('note'),
+      note,
       tags: get('tags').split(/[,，、;；]/),
     }
     const v = validateTransaction(work, body)
-    if (v.errors) {
-      rows.push({ row, status: 'error', messages: [...messages, ...v.errors.map((e) => e.msg)], data: preview })
-      return
+    if (v.errors || messages.length) {
+      rows.push({ row, status: 'error', messages: [...messages, ...(v.errors?.map((e) => e.msg) ?? [])], data: preview })
+      continue
     }
     const duplicate = existing.has(dupKey(v.value))
     if (!(duplicate && opts.skipDuplicates)) {
@@ -282,9 +370,9 @@ export function importTransactionsCsv(db: MockDb, content: string, opts: ImportO
       row,
       status: duplicate ? 'duplicate' : 'ok',
       messages: duplicate ? [opts.skipDuplicates ? '與現有收支重複，已略過' : '與現有收支重複，仍會匯入'] : [],
-      data: { ...preview, amount: v.value.amount },
+      data: { ...preview, amount: v.value.amount, category: categoryPathName(work, v.value.category_id) },
     })
-  })
+  }
 
   if (!opts.dryRun) {
     db.categories = work.categories
@@ -299,6 +387,8 @@ export function importTransactionsCsv(db: MockDb, content: string, opts: ImportO
     errors: rows.filter((r) => r.status === 'error').length,
     created_categories: [...new Set(createdCategories)],
     warnings,
+    header_row: headerAt + 1,
+    detected_format: bank && { id: bank.id, name: bank.name, verified: bank.verified, note: bank.note },
     rows,
   }
 }

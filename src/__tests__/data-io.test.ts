@@ -141,7 +141,9 @@ describe('import transactions', () => {
   it('rejects files without required columns, and viewers', async () => {
     const r = await importCsv('日期,備註\n2026-11-21,x\n')
     expect(r.status).toBe(422)
-    expect(r.body.detail).toContain('缺少必要欄位：金額、帳戶')
+    expect(r.body.detail).toContain('找不到標題列')
+    const noAccount = await importCsv('日期,金額\n2026-11-21,-10\n')
+    expect(noAccount.body.detail).toContain('檔案沒有「帳戶」欄位')
     expect((await call('POST', '/import/transactions', { content: 'x' }, 'mock-token:viewer')).status).toBe(403)
   })
 
@@ -185,5 +187,65 @@ describe('backup', () => {
     expect(r.body.detail).toMatch(/請選擇帳戶/)
     expect(await count()).toBe(before)
     expect((await call('POST', '/import/backup', { backup: { format: 'other' } })).status).toBe(422)
+  })
+})
+
+describe('import bank statements', () => {
+  // 合成資料：欄名依公開資料推測，尚未以銀行實際匯出檔驗證（見 TODO.md）
+  const ids = async () => {
+    const accounts = (await call('GET', '/accounts')).body.items as { id: string; name: string }[]
+    const cats = (await call('GET', '/categories')).body.items as { id: string; name: string }[]
+    const acc = (n: string) => accounts.find((a) => a.name === n)!.id
+    const cat = (n: string) => cats.find((c) => c.name === n)!.id
+    return {
+      default_account_id: acc('台新 薪轉戶'),
+      default_expense_category_id: cat('其他支出'),
+      default_income_category_id: cat('其他收入'),
+    }
+  }
+
+  it('skips preamble rows, reads withdrawal / deposit columns and applies defaults (CTBC-like)', async () => {
+    const csv = [
+      '中國信託 臺幣存款交易明細',
+      '帳號：0000-****-1234,查詢期間：2026/11/01~2026/11/21',
+      '',
+      '日期,交易時間,摘要,扣款金額,轉入／匯款金額,帳戶餘額,支票號碼,備註',
+      '2026/11/03,09:12:00,跨行轉帳,"1,200",,98800,,房租分攤',
+      '2026/11/05,08:00:00,薪資入帳,,"68,000",166800,,',
+      '115/11/06,12:00:00,ATM提款,3000,,163800,,',
+      '2026/11/07,10:00:00,錯誤列,100,200,163700,,',
+      '合計,,,"4,300","68,000",,,',
+    ].join('\r\n')
+    const r = await importCsv(csv, await ids())
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ header_row: 4, detected_format: { id: 'ctbc', verified: false }, imported: 3, errors: 2 })
+    expect(r.body.warnings[0]).toBe('略過檔案開頭 3 列說明文字，第 4 列為標題')
+    expect(r.body.warnings.some((w: string) => w.includes('帳戶餘額'))).toBe(false) // 已知欄位不提示
+    const [a, b, c, d, e] = r.body.rows
+    expect(a).toMatchObject({ row: 5, status: 'ok', data: { type: 'expense', amount: '1200.00', account: '台新 薪轉戶', category: '其他支出', payee: '跨行轉帳' } })
+    expect(b.data).toMatchObject({ type: 'income', amount: '68000.00', category: '其他收入' })
+    expect(c.data).toMatchObject({ date: '2026-11-06', type: 'expense' })
+    expect(d.messages).toEqual(['支出與存入同時有金額'])
+    expect(e.messages[0]).toBe('日期「合計」無法辨識')
+
+    await importCsv(csv, { ...(await ids()), dry_run: false })
+    const { body } = await call('GET', '/transactions?q=房租分攤')
+    expect(body.items[0]).toMatchObject({ amount: '1200.00', payee: '跨行轉帳', note: '房租分攤' })
+  })
+
+  it('merges multiple note columns (E.SUN-like)', async () => {
+    const csv = ['交易日期,摘要,提,存,帳戶餘額,存摺備註,轉帳留言', '2026/11/10,轉帳,,500,1500,王小明,還午餐錢'].join('\n')
+    const r = await importCsv(csv, { ...(await ids()), dry_run: false })
+    expect(r.body).toMatchObject({ detected_format: { id: 'esun' }, imported: 1, warnings: [] })
+    const { body } = await call('GET', '/transactions?q=還午餐錢')
+    expect(body.items[0]).toMatchObject({ type: 'income', amount: '500.00', note: '王小明 / 還午餐錢' })
+  })
+
+  it('handles generic bank headers and reports missing defaults per row', async () => {
+    const { default_account_id } = await ids()
+    const csv = '交易日期,摘要,支出金額,存入金額\n2026-11-11,繳費,250,\n'
+    const r = await importCsv(csv, { default_account_id })
+    expect(r.body.detected_format).toBeNull()
+    expect(r.body.rows[0].messages).toEqual(['收入、支出需填分類（或在匯入選項設定預設分類）'])
   })
 })

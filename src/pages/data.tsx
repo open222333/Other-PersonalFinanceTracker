@@ -12,7 +12,10 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useAccounts } from '@/features/accounts/api'
 import { useSession } from '@/features/auth/session'
+import { useCategories } from '@/features/categories/api'
+import { categoryOptions } from '@/features/categories/schema'
 import {
   downloadBackup,
   downloadTransactionsCsv,
@@ -22,11 +25,11 @@ import {
   type ImportResult,
   type ImportRow,
 } from '@/features/data/api'
-import { buildTransactionTemplate, IMPORT_LIMITS, TX_CSV_COLUMNS } from '@/features/data/format'
+import { BANK_AMOUNT_COLUMNS, BANK_FORMATS, buildTransactionTemplate, IMPORT_LIMITS, TX_CSV_COLUMNS } from '@/features/data/format'
 import { TX_TYPE_LABEL } from '@/features/transactions/schema'
 import { PERIOD_PRESETS } from '@/lib/date'
 import { readTextFile, saveFile } from '@/lib/file'
-import { formatMoney } from '@/lib/money'
+import { BASE_CURRENCY, formatMoney } from '@/lib/money'
 import { errorMessage } from '@/lib/query'
 import { cn } from '@/lib/utils'
 
@@ -184,6 +187,20 @@ function FormatHelp() {
             頁建立
           </li>
         </ul>
+        <div className="flex flex-col gap-1">
+          <p className="font-medium">銀行網銀匯出的明細</p>
+          <ul className="text-muted-foreground list-disc space-y-1 pl-5">
+            <li>開頭的帳號、查詢期間等說明列會自動略過；「帳戶餘額」「交易時間」等欄位會忽略</li>
+            <li>
+              金額可以是單一「金額」欄，或分成兩欄：
+              {BANK_AMOUNT_COLUMNS.map((c) => `「${c.header}」（也接受 ${c.aliases.filter((a) => /\p{Script=Han}/u.test(a)).join('、')}）`).join('、')}
+            </li>
+            <li>檔案沒有「帳戶」「分類」欄時，在下方的匯入選項選擇帳戶與預設分類</li>
+            <li>
+              可辨識：{BANK_FORMATS.map((f) => f.name).join('、')}（尚未以實際匯出檔驗證）。Excel、XML 檔請先另存為 CSV；其他銀行的格式持續增加中
+            </li>
+          </ul>
+        </div>
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
@@ -284,10 +301,25 @@ function PreviewTable({ rows }: { rows: ImportRow[] }) {
   )
 }
 
+const NONE = '__none__'
+
 function ImportCard({ canEdit }: { canEdit: boolean }) {
   const mutation = useImportTransactions()
+  const accounts = useAccounts()
+  const categories = useCategories()
   const [file, setFile] = useState<{ name: string; content: string; encoding: string } | null>(null)
-  const [options, setOptions] = useState<ImportOptions>({ skip_duplicates: true, create_categories: true })
+  // 預設分類未選過時（undefined）自動用「其他支出」「其他收入」
+  const [choices, setChoices] = useState<Partial<ImportOptions>>({})
+  const autoCategory = (name: string, kind: string) =>
+    categories.data?.find((c) => c.name === name && c.kind === kind && !c.parent_id)?.id ?? null
+  const resolve = (c: Partial<ImportOptions>): ImportOptions => ({
+    skip_duplicates: c.skip_duplicates ?? true,
+    create_categories: c.create_categories ?? true,
+    default_account_id: c.default_account_id ?? null,
+    default_expense_category_id: c.default_expense_category_id !== undefined ? c.default_expense_category_id : autoCategory('其他支出', 'expense'),
+    default_income_category_id: c.default_income_category_id !== undefined ? c.default_income_category_id : autoCategory('其他收入', 'income'),
+  })
+  const options = resolve(choices)
   const [preview, setPreview] = useState<ImportResult | null>(null)
   const [done, setDone] = useState<ImportResult | null>(null)
 
@@ -306,9 +338,9 @@ function ImportCard({ canEdit }: { canEdit: boolean }) {
     runPreview(text, options)
   }
   const changeOption = (patch: Partial<ImportOptions>) => {
-    const next = { ...options, ...patch }
-    setOptions(next)
-    if (file) runPreview(file.content, next)
+    const next = { ...choices, ...patch }
+    setChoices(next)
+    if (file) runPreview(file.content, resolve(next))
   }
   const reset = () => {
     setFile(null)
@@ -369,6 +401,47 @@ function ImportCard({ canEdit }: { canEdit: boolean }) {
           </div>
         ) : (
           <>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="opt-account">匯入到帳戶</Label>
+                <Select value={options.default_account_id ?? NONE} onValueChange={(v) => changeOption({ default_account_id: v === NONE ? null : v })}>
+                  <SelectTrigger id="opt-account" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>依檔案的「帳戶」欄</SelectItem>
+                    {(accounts.data ?? []).map((a) => (
+                      <SelectItem key={a.id} value={a.id}>
+                        {a.name}
+                        {a.currency !== BASE_CURRENCY ? `（${a.currency}）` : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-muted-foreground text-xs">銀行明細沒有帳戶欄，請選擇這份明細所屬的帳戶</p>
+              </div>
+              {(['expense', 'income'] as const).map((kind) => {
+                const key = kind === 'expense' ? 'default_expense_category_id' : 'default_income_category_id'
+                return (
+                  <div key={kind} className="flex flex-col gap-2">
+                    <Label htmlFor={`opt-cat-${kind}`}>沒有分類的{kind === 'expense' ? '支出' : '收入'}歸到</Label>
+                    <Select value={options[key] ?? NONE} onValueChange={(v) => changeOption({ [key]: v === NONE ? null : v })}>
+                      <SelectTrigger id={`opt-cat-${kind}`} className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NONE}>不指定（視為錯誤）</SelectItem>
+                        {categoryOptions(categories.data ?? [], kind).map((o) => (
+                          <SelectItem key={o.value} value={o.value} className={cn(o.depth === 1 && 'pl-6')}>
+                            {o.short}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )
+              })}
+            </div>
             <div className="flex flex-wrap gap-x-6 gap-y-3">
               <div className="flex items-center gap-2">
                 <Switch id="opt-skip" checked={options.skip_duplicates} onCheckedChange={(v) => changeOption({ skip_duplicates: v })} />
@@ -410,6 +483,20 @@ function ImportCard({ canEdit }: { canEdit: boolean }) {
 
             {preview && (
               <div className="flex flex-col gap-4">
+                {preview.detected_format && (
+                  <div
+                    role="note"
+                    className={cn(
+                      'flex flex-col gap-1 rounded-md border px-3 py-2 text-sm',
+                      !preview.detected_format.verified && 'border-amber-500/40 bg-amber-500/5',
+                    )}
+                  >
+                    <span className="font-medium">已辨識：{preview.detected_format.name}匯出格式</span>
+                    {!preview.detected_format.verified && (
+                      <span className="text-muted-foreground">{preview.detected_format.note}。匯入前請逐列檢查預覽，特別是金額的方向（支出 / 收入）。</span>
+                    )}
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <Stat label="資料列" value={preview.total} />
                   <Stat label="將匯入" value={preview.imported} tone="ok" />

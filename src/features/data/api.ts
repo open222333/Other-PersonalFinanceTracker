@@ -27,12 +27,21 @@ export interface ImportResult {
   errors: number
   created_categories: string[]
   warnings: string[]
+  /** 標題所在的列（銀行檔開頭常有說明文字） */
+  header_row: number
+  /** 依標題辨識出的銀行格式；verified=false 表示尚未以實際檔案驗證 */
+  detected_format: { id: string; name: string; verified: boolean; note: string } | null
   rows: ImportRow[]
 }
 
 export interface ImportOptions {
   skip_duplicates: boolean
   create_categories: boolean
+  /** 檔案沒有「帳戶」欄時匯入到這個帳戶（銀行明細） */
+  default_account_id: string | null
+  /** 沒有分類的支出 / 收入歸到這些分類 */
+  default_expense_category_id: string | null
+  default_income_category_id: string | null
 }
 
 export interface RestoreResult {

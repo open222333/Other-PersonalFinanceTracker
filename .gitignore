@@ -27,3 +27,6 @@ dist-ssr
 .env
 .env.local
 docker-compose.override.yml
+
+# ── 真實的銀行匯出檔樣本（含個人財務資料，不可提交）──
+private-samples/
