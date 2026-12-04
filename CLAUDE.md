@@ -297,8 +297,8 @@ docker compose up -d --build     # http://localhost:8080
 - 後端回應格式差異只在 `src/api/adapters.ts` 處理，不散落在各 feature。
 - 列表狀態（搜尋、篩選、排序、分頁）一律用 `useListParams` 同步到網址。
 - 圖表遵守 `README.md`「圖表」的規則：固定配色、不做雙 Y 軸、每張圖提供表格檢視。收入 / 支出 / 各資產類別在所有圖表使用同一顏色。
-- 介面文字使用繁體中文；程式識別字、API 欄位（snake_case）與 commit 訊息使用英文。
+- 介面文字與 commit 訊息使用繁體中文；程式識別字、API 欄位（snake_case）使用英文。
 - 變動收支或交易後，invalidate 所有相依查詢（帳戶餘額、總覽、報表、持股）。
 - 後端分層：`routers`（HTTP）→ `services`（業務邏輯）→ `models`（資料）；計算邏輯（持股、損益、餘額）必須有單元測試。
 - 提交前需通過 `npm run typecheck`、`npm run lint`、`npm run test`。
-- Git：直接在 `main` 上 commit，不另開分支；只在使用者要求時 commit，不主動 push。commit 訊息用英文。
+- Git：直接在 `main` 上 commit，不另開分支；只在使用者要求時 commit，不主動 push。commit 訊息用中文。

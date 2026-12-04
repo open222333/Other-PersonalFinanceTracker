@@ -2,6 +2,57 @@
 
 已完成的階段見 `README.md` 的進度表；架構與規格見 `CLAUDE.md`。
 
+## 正式上線前（程式可處理的項目）
+
+網站已上線（https + 推送後自動部署），但資料仍是 mock，重新整理就消失。本節只列 repo 內程式能處理的項目；伺服器與主控台的設定見下一節。
+
+**順序**：A（M1.5 → M2）→ B、C 一起做 → C 的還原測試通過後才開始記真實的帳。
+
+### A. 後端與登入（M1.5、M2，細項見下方「多會員與帳本」與「其他」）
+
+- [ ] 登入：argon2 密碼雜湊、JWT（`JWT_SECRET` 未設定時後端拒絕啟動）、修改密碼、登入失敗次數限制（防暴力破解）
+- [ ] 建立第一個管理員的指令（例如 `python -m scripts.create_admin`），正式環境沒有任何預設帳密
+- [ ] mock 模式時頁面顯示「示範模式：資料不會保存」橫幅（目前上線的網站就是 mock 模式，`admin` / `admin` 任何人都能登入）
+- [ ] CI 檢查正式建置不含 mock 程式碼（`VITE_API_MOCK=false` 時 bundle 不應出現 mock 端點）
+
+### B. 部署設定
+
+- [ ] docker-compose 加入 `api`、`db`（PostgreSQL 17）：資料放 named volume、`db` 不對外開埠、healthcheck、`api` 等 `db` 就緒才啟動
+- [ ] `.env.example` 列出所有變數（`JWT_SECRET`、`POSTGRES_PASSWORD` 等，值留空）；`.env` 已在 `.gitignore`；正式建置固定 `VITE_API_MOCK=false`
+- [ ] **把部署流程納入 repo**：目前自動部署的設定不在 repo 內 → 改為 `.github/workflows/`，步驟：建置 → 備份 → `alembic upgrade head` → 換新版 → 健康檢查（`/api/v1/health`），失敗自動回到上一版
+- [ ] 推 tag（`v*`）才部署；推 `main` 只跑檢查（typecheck、lint、test、後端 pytest）
+- [ ] 在 GitHub Actions 建置映像檔並推到 GHCR，伺服器只 `docker compose pull`（1 GB 主機不在本機建置）
+- [ ] 1 GB 主機的資源設定：PostgreSQL 調小記憶體參數、uvicorn 單一 worker、compose 設定記憶體上限
+- [ ] nginx：取得 Cloudflare 後的真實 IP（`set_real_ip_from` Cloudflare 網段、`CF-Connecting-IP`），加上安全標頭（HSTS、X-Frame-Options、X-Content-Type-Options、Referrer-Policy、CSP）
+- [ ] （選用）後端驗證 Cloudflare Access 的 JWT（`Cf-Access-Jwt-Assertion`），即使有人繞過 Cloudflare 直連也進不來
+
+### C. 資料保護（放進真實資料之前必須完成）
+
+- [ ] 每日備份腳本：`pg_dump -Fc`、檔名含日期、保留天數（例如 14 天），以 cron / systemd timer 或 compose 內的備份服務執行
+- [ ] 備份上傳到伺服器以外（rclone，支援 OCI Object Storage、Google Drive），上傳前先加密（財務資料）；雲端憑證只放伺服器
+- [ ] 還原腳本與還原驗證：還原到暫時的資料庫並檢查筆數；README 寫明手動還原步驟；可排程定期自動演練
+- [ ] 正式資料庫不含 mock 範例資料：新帳本只建立預設分類，真實帳戶以匯入或手動建立
+
+## 正式上線前（伺服器與主控台設定，非程式）
+
+### 現在就能做
+
+- [ ] Cloudflare SSL/TLS 模式設為 **Full (strict)**（Cloudflare 主控台）
+- [ ] 伺服器的 80 / 443 只允許 Cloudflare 的 IP 連入，避免繞過 Cloudflare 直連；Cloudflare 網段會變動，需定期更新
+- [ ] 開啟 Ubuntu 自動安全更新（`unattended-upgrades`）
+- [ ] SSH 只允許金鑰登入、關閉密碼登入（先確認自己是用金鑰登入，避免把自己鎖在外面）
+- [ ] **Cloudflare Access**：在網站前面加一層登入（Email 驗證碼或 Google），只允許自己的帳號（Cloudflare Zero Trust 主控台）
+
+### 後端完成時（配合上一節 B、C）
+
+- [ ] 在伺服器建立 `.env`，填入 `JWT_SECRET`（`openssl rand -hex 32`）、資料庫密碼等機密；權限設為只有部署帳號可讀
+- [ ] GitHub repo 設定部署用的 Secrets（SSH 金鑰、主機位址等）與 GHCR 權限；伺服器登入 GHCR 以拉取映像檔
+- [ ] 建立異地備份空間（OCI Object Storage bucket 或 Google Drive 資料夾）與存取憑證，在伺服器設定 rclone；保存好備份的加密金鑰（遺失就無法還原）
+- [ ] 在伺服器啟用每日備份排程，確認第一份備份已上傳到異地
+- [ ] **實際還原一次**：從異地下載備份、還原到另一個資料庫，確認資料完整；通過後才開始記真實的帳
+- [ ] 主機記憶體：若 1 GB 在加入 PostgreSQL 後仍不夠，升級主機規格
+- [ ] 建立第一個管理員帳號（`create_admin`）
+
 ## 待決定
 
 - [ ] **股票功能範圍**：完整追蹤持股（M3），或只新增「股利」收入分類
