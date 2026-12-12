@@ -4,7 +4,8 @@ import { createMockTransport } from '@/api/mock'
 import { parseAmount, parseDate } from '@/api/mock/data-io'
 import { createDb } from '@/api/mock/db'
 import { buildTransactionTemplate, TX_CSV_COLUMNS } from '@/features/data/format'
-import { BOM, guardFormula, parseCsv, stripBom, toCsv, unguardFormula } from '@/lib/csv'
+import { toUnits } from '@/api/mock/decimal'
+import { BOM, detectDelimiter, guardFormula, parseCsv, stripBom, toCsv, unguardFormula } from '@/lib/csv'
 
 import sample from '../../docs/samples/transactions-sample.csv?raw'
 
@@ -40,6 +41,21 @@ describe('csv helpers', () => {
       ['a', 'b'],
       ['1', '2'],
     ])
+  })
+
+  it('detects the delimiter past preamble lines and thousands separators', () => {
+    // 銀行檔：開頭說明列沒有 Tab，金額含千分位逗號
+    const bank = '帳號：123-456\n查詢期間：2026/11/01~2026/11/30\n交易日期\t摘要\t支出金額\t存入金額\n2026/11/02\t全聯\t1,234\t\n2026/11/05\t薪資\t\t52,000\n'
+    expect(detectDelimiter(bank)).toBe('\t')
+    expect(parseCsv(bank).at(-1)).toEqual(['2026/11/05', '薪資', '', '52,000'])
+    expect(detectDelimiter('日期;金額\n2026-11-19;120,5\n')).toBe(';')
+    expect(detectDelimiter('日期,金額\n2026-11-19,120\n')).toBe(',')
+    expect(detectDelimiter('只有一欄\n')).toBe(',')
+  })
+
+  it('rejects amounts beyond safe integer precision in the mock', () => {
+    expect(toUnits('99999999999.99')).toBe(999999999999900)
+    expect(Number.isNaN(toUnits('99999999999999.99'))).toBe(true)
   })
 
   it('round-trips through toCsv and guards formulas', () => {

@@ -6,11 +6,31 @@ export const BOM = '\uFEFF'
 
 export const stripBom = (s: string) => (s.charCodeAt(0) === 0xfeff ? s.slice(1) : s)
 
-/** 依第一行判斷分隔符號（逗號 / Tab / 分號） */
+const DELIMITERS = [',', '\t', ';'] as const
+/** 判斷分隔符號時最多看幾列（銀行檔開頭常有帳號、查詢期間等說明列） */
+const DETECT_LINES = 30
+
+/**
+ * 判斷分隔符號（逗號 / Tab / 分號）：在前幾十列中，選「相同欄數（≥ 2）的列最多」的分隔符號。
+ * 只看第一列會被銀行檔開頭的說明列誤導；只數出現次數會被 Tab 檔裡的千分位逗號誤導。
+ */
 export function detectDelimiter(text: string): string {
-  const first = text.split(/\r?\n/, 1)[0] ?? ''
-  const counts = [',', '\t', ';'].map((d) => [d, first.split(d).length] as const)
-  return counts.sort((a, b) => b[1] - a[1])[0][0]
+  const lines = text
+    .split(/\r?\n/, DETECT_LINES * 2)
+    .filter((l) => l.trim())
+    .slice(0, DETECT_LINES)
+  let best: { d: string; rows: number; fields: number } = { d: ',', rows: 0, fields: 0 }
+  for (const d of DELIMITERS) {
+    const freq = new Map<number, number>()
+    for (const l of lines) {
+      const n = l.split(d).length
+      if (n > 1) freq.set(n, (freq.get(n) ?? 0) + 1)
+    }
+    for (const [fields, rows] of freq) {
+      if (rows > best.rows || (rows === best.rows && fields > best.fields)) best = { d, rows, fields }
+    }
+  }
+  return best.d
 }
 
 export function parseCsv(input: string, delimiter = detectDelimiter(stripBom(input))): string[][] {

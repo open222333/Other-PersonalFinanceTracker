@@ -21,12 +21,17 @@ export function useListParams(opts: ListParamsOptions = {}) {
   const filterKey = filters.join(',')
 
   const params = useMemo<ListParams>(() => {
+    const posInt = (v: string | null) => {
+      const n = Math.floor(Number(v))
+      return n > 0 ? n : undefined
+    }
+    const o = sp.get('order')
     const p: ListParams = {
-      page: Number(sp.get('page')) || 1,
-      pageSize: Number(sp.get('page_size')) || pageSize,
+      page: posInt(sp.get('page')) ?? 1,
+      pageSize: posInt(sp.get('page_size')) ?? pageSize,
       q: sp.get('q') ?? undefined,
       sort: sp.get('sort') ?? sort,
-      order: (sp.get('order') as 'asc' | 'desc') ?? order,
+      order: o === 'asc' || o === 'desc' ? o : order,
     }
     for (const f of filterKey ? filterKey.split(',') : []) p[f] = sp.get(f) ?? undefined
     return p

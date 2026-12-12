@@ -70,6 +70,8 @@ export function TransactionsPage() {
   const del = useDeleteTransactions()
 
   const [search, setSearch] = useState(params.q ?? '')
+  // 網址的 q 從外部改變（上一頁 / 下一頁）時同步搜尋框
+  useEffect(() => setSearch(params.q ?? ''), [params.q])
   const debounced = useDebouncedValue(search)
   useEffect(() => {
     if ((params.q ?? '') !== debounced) update({ q: debounced || undefined })

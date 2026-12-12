@@ -1,5 +1,13 @@
 node_modules
 dist
+coverage
 .git
 *.md
-.env.local
+# 機密與本機覆寫（.env.development / .env.production 只含非機密 VITE_*，建置需要）
+.env
+*.local
+docker-compose.override.yml
+# 真實的銀行匯出檔樣本（含個人財務資料）
+private-samples
+# 後端另有自己的映像檔（CLAUDE.md §3）
+backend

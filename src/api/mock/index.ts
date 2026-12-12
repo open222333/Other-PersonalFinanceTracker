@@ -16,8 +16,8 @@ import { invalid, now, validateAccount, validateCategory, validateTransaction, t
 
 const TOKEN_PREFIX = 'mock-token:'
 function paginate<T>(rows: T[], query: URLSearchParams, extra: Body = {}) {
-  const page = Math.max(1, Number(query.get('page') ?? 1))
-  const pageSize = Math.min(100, Math.max(1, Number(query.get('page_size') ?? 20)))
+  const page = Math.max(1, Math.floor(Number(query.get('page'))) || 1)
+  const pageSize = Math.min(100, Math.max(1, Math.floor(Number(query.get('page_size'))) || 20))
   return json({ items: rows.slice((page - 1) * pageSize, page * pageSize), total: rows.length, page, page_size: pageSize, ...extra })
 }
 
@@ -219,8 +219,11 @@ export function createMockTransport({ latencyMs = 300, db = createDb(), publicRe
     const body = typeof init.body === 'string' ? JSON.parse(init.body) : undefined
 
     await new Promise<void>((resolve, reject) => {
-      const t = setTimeout(resolve, latencyMs)
-      init.signal?.addEventListener('abort', () => (clearTimeout(t), reject(init.signal!.reason)))
+      const signal = init.signal
+      if (signal?.aborted) return reject(signal.reason)
+      const onAbort = () => (clearTimeout(t), reject(signal!.reason))
+      const t = setTimeout(() => (signal?.removeEventListener('abort', onAbort), resolve()), latencyMs)
+      signal?.addEventListener('abort', onAbort, { once: true })
     })
     // /auth/* 以外都需登入（/auth/me 由 handler 自行回 401）
     const method = (init.method ?? 'GET').toUpperCase()

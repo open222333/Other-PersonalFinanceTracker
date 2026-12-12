@@ -11,6 +11,8 @@ export function toUnits(value: string | number): number {
   const m = DECIMAL_RE.exec(String(value).trim())
   if (!m) return NaN
   const units = Number(m[2]) * SCALE + Number((m[3] ?? '').padEnd(4, '0'))
+  // 超過 2^53 會失去精度（約 9 千億）；mock 直接視為格式錯誤，真實後端用 Decimal 沒有此限制
+  if (!Number.isSafeInteger(units)) return NaN
   return m[1] ? -units : units
 }
 
