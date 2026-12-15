@@ -36,25 +36,25 @@ function Totals() {
     { label: '淨資產', value: s.data?.net_worth },
   ]
   return (
-    <div className="grid gap-4 sm:grid-cols-3">
+    <div className="grid grid-cols-3 gap-2 sm:gap-4">
       {items.map((i) => (
-        <Card key={i.label} className="gap-1 py-4">
-          <CardHeader className="px-4">
+        <Card key={i.label} className="gap-1 py-3 sm:py-4">
+          <CardHeader className="px-3 sm:px-4">
             <CardDescription>{i.label}</CardDescription>
           </CardHeader>
-          <CardContent className="px-4">
+          <CardContent className="px-3 sm:px-4">
             {s.isLoading ? (
-              <Skeleton className="h-7 w-28" />
+              <Skeleton className="h-6 w-full max-w-28 sm:h-7" />
             ) : s.error ? (
               <span className="text-muted-foreground text-sm">無法載入</span>
             ) : (
-              <div className="text-2xl font-semibold tabular-nums">{formatMoney(i.value, s.data!.base_currency)}</div>
+              <div className="text-base font-semibold tabular-nums [overflow-wrap:anywhere] sm:text-2xl">{formatMoney(i.value, s.data!.base_currency)}</div>
             )}
           </CardContent>
         </Card>
       ))}
       {!!s.data?.fx_rates.length && (
-        <p className="text-muted-foreground text-xs sm:col-span-3">
+        <p className="text-muted-foreground col-span-3 text-xs">
           外幣以匯率換算為 {s.data.base_currency}：{s.data.fx_rates.map((r) => `1 ${r.currency} = ${r.rate}`).join('、')}
         </p>
       )}

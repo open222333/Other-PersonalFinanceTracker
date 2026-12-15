@@ -5,6 +5,7 @@ import { useForm } from 'react-hook-form'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { z } from 'zod'
 
+import { DemoBanner } from '@/components/layout/demo-banner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -48,53 +49,56 @@ export function LoginPage() {
   const errors = form.formState.errors
 
   return (
-    <div className="bg-muted/40 flex min-h-full items-center justify-center p-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle className="text-xl">登入 {env.appName}</CardTitle>
-          <CardDescription>
-            {sp.get('expired')
-              ? '登入已過期，請重新登入'
-              : env.guestMode
-                  ? '登入後可新增、編輯與管理資料'
-                  : '請輸入帳號密碼'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form className="flex flex-col gap-4" onSubmit={form.handleSubmit((v) => mutation.mutate(v))} noValidate>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="username">帳號</Label>
-              <Input id="username" autoComplete="username" aria-invalid={!!errors.username} {...form.register('username')} />
-              {errors.username && <p className="text-destructive text-xs">{errors.username.message}</p>}
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="password">密碼</Label>
-              <Input
-                id="password"
-                type="password"
-                autoComplete="current-password"
-                aria-invalid={!!errors.password}
-                {...form.register('password')}
-              />
-              {errors.password && <p className="text-destructive text-xs">{errors.password.message}</p>}
-            </div>
-            {mutation.error && (
-              <p role="alert" className="text-destructive text-sm">
-                {errorMessage(mutation.error)}
-              </p>
-            )}
-            <Button type="submit" disabled={mutation.isPending}>
-              {mutation.isPending && <Loader2 className="animate-spin" />}
-              登入
-            </Button>
-            {env.guestMode && (
-              <Button variant="ghost" asChild>
-                <Link to="/dashboard">先以訪客身分瀏覽</Link>
+    <div className="bg-muted/40 flex min-h-full flex-col">
+      <DemoBanner />
+      <div className="flex flex-1 items-center justify-center p-4">
+        <Card className="w-full max-w-sm">
+          <CardHeader>
+            <CardTitle className="text-xl">登入 {env.appName}</CardTitle>
+            <CardDescription>
+              {sp.get('expired')
+                ? '登入已過期，請重新登入'
+                : env.guestMode
+                    ? '登入後可新增、編輯與管理資料'
+                    : '請輸入帳號密碼'}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form className="flex flex-col gap-4" onSubmit={form.handleSubmit((v) => mutation.mutate(v))} noValidate>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="username">帳號</Label>
+                <Input id="username" autoComplete="username" aria-invalid={!!errors.username} {...form.register('username')} />
+                {errors.username && <p className="text-destructive text-xs">{errors.username.message}</p>}
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="password">密碼</Label>
+                <Input
+                  id="password"
+                  type="password"
+                  autoComplete="current-password"
+                  aria-invalid={!!errors.password}
+                  {...form.register('password')}
+                />
+                {errors.password && <p className="text-destructive text-xs">{errors.password.message}</p>}
+              </div>
+              {mutation.error && (
+                <p role="alert" className="text-destructive text-sm">
+                  {errorMessage(mutation.error)}
+                </p>
+              )}
+              <Button type="submit" disabled={mutation.isPending}>
+                {mutation.isPending && <Loader2 className="animate-spin" />}
+                登入
               </Button>
-            )}
-          </form>
-        </CardContent>
-      </Card>
+              {env.guestMode && (
+                <Button variant="ghost" asChild>
+                  <Link to="/dashboard">先以訪客身分瀏覽</Link>
+                </Button>
+              )}
+            </form>
+          </CardContent>
+        </Card>
+      </div>
     </div>
   )
 }

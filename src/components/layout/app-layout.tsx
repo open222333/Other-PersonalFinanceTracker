@@ -9,6 +9,7 @@ import { useAuth } from '@/features/auth/store'
 import { useHotkeys } from '@/hooks/use-hotkeys'
 
 import { CommandMenu } from './command-menu'
+import { DemoBanner } from './demo-banner'
 import { Sidebar } from './sidebar'
 import { Topbar } from './topbar'
 
@@ -37,6 +38,7 @@ export function AppLayout() {
     <div className="flex h-full">
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
+        <DemoBanner />
         <Topbar onOpenCommand={() => setCommandOpen(true)} />
         <main className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 p-4 md:p-6">

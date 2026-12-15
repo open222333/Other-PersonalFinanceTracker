@@ -43,7 +43,10 @@ npm test             # Vitest
 npm run typecheck
 npm run lint         # oxlint
 npm run build        # 輸出 dist/
+npm run check:bundle # 確認正式建置不含 mock 程式碼（CI 也會檢查）
 ```
+
+推送到 `main` 或開 PR 時，GitHub Actions（`.github/workflows/ci.yml`）會跑 typecheck、lint、test、build 與 `check:bundle`。
 
 ## 環境變數
 
@@ -143,5 +146,7 @@ docker compose up -d --build                                  # http://localhost
 VITE_API_MOCK=true docker compose up -d --build               # 沒有後端，以 mock 展示
 ```
 
-- `VITE_*` 是**建置參數**（改了要重新 build）；`API_UPSTREAM` 是執行時環境變數
+- 設定放 `.env`（由 `.env.example` 複製，不入版控）；`VITE_*` 是**建置參數**（改了要重新 build），`API_UPSTREAM` 是執行時環境變數
+- `VITE_API_MOCK=true` 時頁面頂端會顯示「示範模式」橫幅（資料不會保存）
+- nginx 對所有回應加上安全標頭（`docker/security-headers.conf`）
 - 只綁 `127.0.0.1`；對外請經反向代理 + HTTPS

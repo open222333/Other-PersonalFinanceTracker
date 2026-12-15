@@ -12,18 +12,20 @@
 
 - [ ] 登入：argon2 密碼雜湊、JWT（`JWT_SECRET` 未設定時後端拒絕啟動）、修改密碼、登入失敗次數限制（防暴力破解）
 - [ ] 建立第一個管理員的指令（例如 `python -m scripts.create_admin`），正式環境沒有任何預設帳密
-- [ ] mock 模式時頁面顯示「示範模式：資料不會保存」橫幅（目前上線的網站就是 mock 模式，`admin` / `admin` 任何人都能登入）
-- [ ] CI 檢查正式建置不含 mock 程式碼（`VITE_API_MOCK=false` 時 bundle 不應出現 mock 端點）
+- [x] mock 模式時頁面顯示「示範模式：資料不會保存」橫幅（`DemoBanner`；登入頁與 App 內都會顯示）
+- [ ] 目前上線的網站是 mock 模式，`admin` / `admin` 任何人都能登入 → 開啟 Cloudflare Access 前先留意
+- [x] CI 檢查正式建置不含 mock 程式碼（`.github/workflows/ci.yml` + `npm run check:bundle`）
 
 ### B. 部署設定
 
 - [ ] docker-compose 加入 `api`、`db`（PostgreSQL 17）：資料放 named volume、`db` 不對外開埠、healthcheck、`api` 等 `db` 就緒才啟動
-- [ ] `.env.example` 列出所有變數（`JWT_SECRET`、`POSTGRES_PASSWORD` 等，值留空）；`.env` 已在 `.gitignore`；正式建置固定 `VITE_API_MOCK=false`
+- [x] `.env.example` 列出所有變數（`JWT_SECRET`、`POSTGRES_PASSWORD` 等，值留空）；`.env` 已在 `.gitignore`；正式建置固定 `VITE_API_MOCK=false`
 - [ ] **把部署流程納入 repo**：目前自動部署的設定不在 repo 內 → 改為 `.github/workflows/`，步驟：建置 → 備份 → `alembic upgrade head` → 換新版 → 健康檢查（`/api/v1/health`），失敗自動回到上一版
-- [ ] 推 tag（`v*`）才部署；推 `main` 只跑檢查（typecheck、lint、test、後端 pytest）
+- [ ] 推 tag（`v*`）才部署；推 `main` 只跑檢查（前端檢查已在 `ci.yml`；M2 時加上後端 pytest）
 - [ ] 在 GitHub Actions 建置映像檔並推到 GHCR，伺服器只 `docker compose pull`（1 GB 主機不在本機建置）
 - [ ] 1 GB 主機的資源設定：PostgreSQL 調小記憶體參數、uvicorn 單一 worker、compose 設定記憶體上限
-- [ ] nginx：取得 Cloudflare 後的真實 IP（`set_real_ip_from` Cloudflare 網段、`CF-Connecting-IP`），加上安全標頭（HSTS、X-Frame-Options、X-Content-Type-Options、Referrer-Policy、CSP）
+- [x] nginx 安全標頭：X-Frame-Options、X-Content-Type-Options、Referrer-Policy、Permissions-Policy、隱藏版本號（`docker/security-headers.conf`）
+- [ ] nginx：取得 Cloudflare 後的真實 IP（`set_real_ip_from` Cloudflare 網段、`CF-Connecting-IP`）；Cloudflare 設為 Full (strict) 後再加 HSTS、CSP
 - [ ] （選用）後端驗證 Cloudflare Access 的 JWT（`Cf-Access-Jwt-Assertion`），即使有人繞過 Cloudflare 直連也進不來
 
 ### C. 資料保護（放進真實資料之前必須完成）
@@ -96,9 +98,9 @@
 
 ## 手機 / 平板版面
 
-- [ ] 收支明細：手機改為清單（左側分類 + 對象、下方帳戶，右側金額，依日期分組，點擊編輯）
-- [ ] 收支明細：平板預設隱藏「類型」「對象 / 備註」欄，確保金額欄可見（目前手機、平板的金額都在畫面外）
-- [ ] 帳戶頁：手機上資產 / 負債 / 淨資產三張卡片縮成一排
+- [x] 收支明細：手機改為清單（左側分類 + 對象、下方帳戶，右側金額，依日期分組，點擊編輯）
+- [x] 收支明細：平板（< 1280px）預設隱藏「類型」「對象 / 備註」欄，確保金額欄可見；可在「欄位」選單打開
+- [x] 帳戶頁：手機上資產 / 負債 / 淨資產三張卡片縮成一排
 
 ## 匯率（原 M4，提前）
 
@@ -149,4 +151,58 @@ StockPulse（`Other-StockPulse`）：公開的台股資訊網站（證交所、�
 
 - [ ] M2：FastAPI + PostgreSQL 後端，前端改接真實 API（mock 的端點與驗證即規格）
 - [ ] M5：預算、定期收支、資料庫備份（`pg_dump`）
-- [ ] 清理已合併的分支 `feat/m0-m1-frontend`、`feat/data-import-export`
+- [x] 清理已合併的分支 `feat/m0-m1-frontend`、`feat/data-import-export`
+
+## 優化待辦（自動檢查）
+
+最後檢查：2026-12-13 10:38（Asia/Tokyo），對應 commit：b8ffa53
+
+> 由排程自動檢查產生；已列在上方章節的事項不重複（例如 mock 橫幅、CI、nginx 安全標頭、手機版面、分類對應規則）。
+
+### 優化
+
+- [ ] **登入 token 存在 localStorage**，上線後遇到 XSS 可直接被讀走（補充「A. 後端與登入」）— 檔案：`src/features/auth/store.ts:27`、`src/api/client.ts:67` — 建議：M2 登入改用 httpOnly + Secure + SameSite cookie（client 改 `credentials: 'include'`，寫入請求加 CSRF 防護）；若維持 Bearer，至少用短效 access token + refresh，並配合 B 的 CSP — 優先度：高 — 加入：2026-12-13
+- [ ] **mock 驗證缺少欄位長度上限**：前端限制對象 100、備註 500、標籤 200、分類名 30、帳戶名 50 字，但 mock（即 M2 規格）沒有檢查，後端照抄會漏 — 檔案：`src/api/mock/validate.ts:20-113`、`src/features/transactions/schema.ts:51-53`、`src/features/categories/schema.ts:8`、`src/features/accounts/schema.ts:33` — 建議：mock 補上相同上限並回 422，CLAUDE.md §7 註明 — 優先度：中 — 加入：2026-12-13
+- [ ] **匯入預覽的金額一律以 TWD 格式顯示**，與下方「金額以帳戶幣別顯示」說明不符，外幣帳戶會顯示成台幣符號 — 檔案：`src/pages/data.tsx:285,299`、`src/api/mock/data-io.ts:306-314` — 建議：`ImportRow.data` 加 `currency`（後端依帳戶帶出），前端 `formatMoney(d.amount, d.currency)` — 優先度：中 — 加入：2026-12-13
+- [ ] **還原備份沒有檔案大小上限**：CSV 有 `IMPORT_LIMITS.maxBytes`，JSON 備份直接 `JSON.parse`，大檔會卡住頁面 — 檔案：`src/pages/data.tsx:539-552` — 建議：前端先檢查大小並提示；M2 後端與 nginx 設定 request body 上限（`client_max_body_size`） — 優先度：中 — 加入：2026-12-13
+- [ ] **型別安全設定未明寫**：`tsconfig.app.json` 沒有 `"strict": true`（依賴 TypeScript 新版預設），另有多處非空斷言 `!` — 檔案：`tsconfig.app.json`、`src/pages/transactions.tsx:301,383`、`src/pages/data.tsx:122,353,618`、`src/pages/accounts.tsx:220` — 建議：明寫 `strict`，考慮加 `noUncheckedIndexedAccess`；`find(...)!` 改成有預設值或提早 return — 優先度：中 — 加入：2026-12-13
+- [ ] **表單錯誤訊息沒有連到欄位（無障礙）**：只有 `aria-invalid`，螢幕閱讀器讀不到錯誤內容 — 檔案：`src/features/transactions/transaction-form-dialog.tsx:58`、`src/features/accounts/account-form-dialog.tsx:70,115,130,135`、`src/features/categories/category-manager.tsx:63,87`、`src/pages/login.tsx:68,79` — 建議：錯誤 `<p>` 給 id，輸入框加 `aria-describedby`；與下方「表單欄位模板化」一起做 — 優先度：中 — 加入：2026-12-13
+- [ ] **資料表列點擊只支援滑鼠**：鍵盤使用者無法以 Enter 開啟編輯 — 檔案：`src/components/data-table/data-table.tsx:131-137` — 建議：有 `onRowClick` 時列加 `tabIndex={0}` 與 Enter / Space 處理，或把主要欄位做成按鈕 — 優先度：低 — 加入：2026-12-13
+- [ ] **金額顯示以 `Number()` 轉換**：`AMOUNT_RE` 允許 14 位整數 + 2 位小數（16 位有效數字），超過 double 精度時顯示會失真 — 檔案：`src/lib/money.ts:50,61` — 建議：`Intl.NumberFormat.format()` 直接傳字串（ES2023 支援精確小數）；`isNegative` 改判斷字串開頭 `-` — 優先度：低 — 加入：2026-12-13
+- [ ] **總覽在前端計算比較百分比與資產占比**，與 CLAUDE.md §6-4「前端不對金額做計算」不一致 — 檔案：`src/pages/dashboard.tsx:58-65,199` — 建議：`/dashboard/summary` 回傳 `month_income_change_pct` 等欄位與 `assets_by_type[].share`，前端只顯示 — 優先度：低 — 加入：2026-12-13
+- [ ] **帳戶頁為了三個總計呼叫整個總覽 API** — 檔案：`src/pages/accounts.tsx:31-63` — 建議：`GET /accounts` 回應加 `totals`（資產、負債、淨資產、使用的匯率），或另開輕量端點；M2 設計 API 時一併決定 — 優先度：低 — 加入：2026-12-13
+- [ ] **mock 刪除不存在的資料回 204**（規格應為 404）— 檔案：`src/api/mock/index.ts:81-87,159-163` — 建議：先檢查存在再刪除，並補測試，避免 M2 照抄 — 優先度：低 — 加入：2026-12-13
+- [ ] **localStorage 鍵名不一致、未依使用者區分**：`tx:last`、`table:*:columns` 與 `pft:auth`、`pft:theme` 前綴不同；`tx:last` 記住的帳戶 id 在切換帳號 / 帳本（M1.5）後會帶到別人的帳本 — 檔案：`src/features/transactions/transaction-form-dialog.tsx:45`、`src/components/data-table/data-table.tsx:48,63` — 建議：統一 `pft:` 前綴，`tx:last` 的 key 含使用者 / 帳本 id，登出時清除 — 優先度：低 — 加入：2026-12-13
+- [ ] **打包體積警告門檻被調高**，可能掩蓋 chunk 過大 — 檔案：`vite.config.ts:19`（`chunkSizeWarningLimit: 800`）— 建議：用 `rollup-plugin-visualizer` 檢查一次，必要時以 `manualChunks` 拆出 recharts / radix，再把門檻調回預設 — 優先度：低 — 加入：2026-12-13
+- [ ] **mock 總覽重複掃描全部收支**：`inMonth` 每個月重掃一次（共 8 次），`accountOut` 單筆也重算全部餘額 — 檔案：`src/api/mock/finance.ts:81-89`、`src/api/mock/index.ts:49-53` — 建議：mock 先依月份分組一次；M2 後端以 SQL `GROUP BY` 計算，不要照搬迴圈寫法 — 優先度：低 — 加入：2026-12-13
+- [ ] **未使用的模板元件** — 檔案：`src/components/charts/heatmap.tsx`（沒有任何引用）— 建議：刪除，或等報表（M4）需要時再加回 — 優先度：低 — 加入：2026-12-13
+
+### 重複功能
+
+- [ ] **CRUD hooks 結構幾乎相同**：`useXxx` / `useXxxMap` / `useSaveXxx` / `useDeleteXxx` 在三個 feature 各寫一次 — 檔案：`src/features/accounts/api.ts`、`src/features/categories/api.ts`、`src/features/transactions/api.ts` — 建議：M3（標的、交易、股利）之前抽出共用工廠（例如 `createResourceHooks({ base, keys, messages })`）或 `useIdMap` 等小工具，並更新 README「新增資源」 — 優先度：中 — 加入：2026-12-13
+- [ ] **帳戶下拉選單寫了三次，標示方式還不一致**（`［已封存］` vs `（已封存）`）— 檔案：`src/features/transactions/transaction-form-dialog.tsx:56,194-205,218-231`、`src/pages/data.tsx:407-420`、`src/pages/transactions.tsx:114,118` — 建議：`features/accounts/account-select.tsx` + 共用 `accountLabel()` — 優先度：中 — 加入：2026-12-13
+- [ ] **月份 / 日期工具重複**：`shiftMonth` 兩份，mock 的 `pad` / `ymd` 與 `lib/date.ts` 的 `toYmd` 相同 — 檔案：`src/lib/date.ts:2-18`、`src/api/mock/finance.ts:60-64`、`src/api/mock/db.ts` — 建議：mock 改 import `@/lib/date`（mock 已共用 `lib/csv`） — 優先度：低 — 加入：2026-12-13
+- [ ] **常數在前端與 mock 各定義一份**：帳戶類型、幣別、收支類型、類型中文名、本位幣 — 檔案：`src/api/mock/validate.ts:7-9`、`src/api/mock/db.ts:8-10,51`、`src/api/mock/data-io.ts:24`、`src/lib/money.ts:5-7`、`src/features/*/schema.ts` — 建議：mock 直接 import 前端常數，新增幣別時只改一處 — 優先度：低 — 加入：2026-12-13
+- [ ] **分類路徑字串兩份實作**（分隔符分別是 `/` 與 ` › `）— 檔案：`src/api/mock/data-io.ts:38-44`、`src/features/categories/schema.ts:57-63` — 建議：共用一個函式，分隔符當參數 — 優先度：低 — 加入：2026-12-13
+- [ ] **分類下拉、期間下拉各寫兩次** — 檔案：分類 `src/features/transactions/transaction-form-dialog.tsx:243-254`、`src/pages/data.tsx:428-439`；期間 `src/pages/transactions.tsx:296-316`、`src/pages/data.tsx:140-151` — 建議：`CategorySelect`、`PeriodSelect` 元件 — 優先度：低 — 加入：2026-12-13
+
+### 模板化／規範化
+
+- [ ] **表單欄位寫法不一致**：收支表單用 `FieldError` 元件，帳戶、分類、登入表單用行內 `<p className="text-destructive text-xs">`；「非 422 的一般錯誤」區塊在三個 Dialog 重複 — 檔案：見上方無障礙項目，另 `account-form-dialog.tsx:137-141`、`category-manager.tsx:89-93`、`transaction-form-dialog.tsx:290-294` — 建議：`components/common/form-field.tsx`（Label + 控制項 + 錯誤 + aria-describedby）與 `FormError` — 優先度：中 — 加入：2026-12-13
+- [ ] **收入 / 成功的綠色寫死 7 處**（`text-emerald-600 dark:text-emerald-400`），與圖表的 `TX_TYPE_COLOR` 不同源 — 檔案：`src/features/transactions/tx-display.tsx:38`、`src/pages/dashboard.tsx:117`、`src/pages/transactions.tsx:45`、`src/pages/data.tsx:90,235,382,585` — 建議：在 `index.css` 定義語意色（`--income`、`--success`）或匯出 `TX_TYPE_TEXT_CLASS`，符合 CLAUDE.md「收入 / 支出在所有地方同色」 — 優先度：低 — 加入：2026-12-13
+- [ ] **標籤分隔符號不一致**：表單只接受 `,`／`，`，CSV 匯入接受 `,，、;；`，匯出用 `、` — 檔案：`src/features/transactions/schema.ts:109`、`src/api/mock/data-io.ts:97,356`、`transaction-form-dialog.tsx:279`（placeholder） — 建議：`lib/tags.ts` 的 `parseTags` / `formatTags` 共用，表單也接受 `、` — 優先度：低 — 加入：2026-12-13
+- [ ] **統計小卡有四種寫法** — 檔案：`src/pages/dashboard.tsx:26-55`（StatCard）、`src/pages/accounts.tsx:31-63`（Totals）、`src/pages/transactions.tsx:43-62`（SummaryBar）、`src/pages/data.tsx:83-99`（Stat） — 建議：共用 `StatItem`（標籤、值、語氣色、載入骨架） — 優先度：低 — 加入：2026-12-13
+- [ ] **匯入匯出頁單檔 635 行** — 檔案：`src/pages/data.tsx` — 建議：`FilePicker`、`Section` 移到 `components/common/`；`ImportCard`、`RestoreCard`、`PreviewTable` 移到 `features/data/`，頁面只負責組合（與其他 feature 結構一致） — 優先度：低 — 加入：2026-12-13
+- [ ] **筆數格式混用** `toLocaleString('zh-TW')` 與不帶 locale 的 `toLocaleString()` — 檔案：`src/pages/data.tsx:95,183,382,518,554` — 建議：`lib/money.ts` 或 `lib/format.ts` 加 `formatCount()` — 優先度：低 — 加入：2026-12-13
+
+### 推薦實作功能
+
+- [ ] **對象自動完成**：輸入對象時依歷史紀錄提示，選取後帶出上次的分類 / 帳戶，加快記帳 — 檔案：`src/features/transactions/transaction-form-dialog.tsx:274`；mock / 後端新增 `GET /payees?q=` — 優先度：中 — 加入：2026-12-13
+- [ ] **帳戶對帳（餘額調整）**：輸入銀行實際餘額，自動產生差額的調整收支，並記錄最後對帳日；目前只能改期初餘額 — 檔案：`src/pages/accounts.tsx`、`src/api/mock/index.ts` — 優先度：中 — 加入：2026-12-13
+- [ ] **指令面板與快捷鍵「記一筆」**：目前指令面板只有導覽與主題 — 檔案：`src/components/layout/command-menu.tsx`、`src/hooks/use-hotkeys.ts` — 建議：加「記一筆」（導向 `/transactions?new=1`）與快捷鍵 N — 優先度：低 — 加入：2026-12-13
+- [ ] **刪除後可「復原」**：刪除收支後 toast 提供復原（後端軟刪除或延遲提交），降低誤刪 — 檔案：`src/pages/transactions.tsx:375-392`、`src/features/transactions/api.ts:55-65` — 優先度：低 — 加入：2026-12-13
+- [ ] **閒置自動登出與多分頁同步登出**：財務資料在共用電腦上的保護；一個分頁登出時其他分頁一起登出（監聽 `storage` 事件） — 檔案：`src/features/auth/store.ts`、`src/lib/bootstrap.ts` — 優先度：低 — 加入：2026-12-13
+
+### 已完成／已不適用
+
+（尚無）

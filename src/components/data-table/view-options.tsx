@@ -1,6 +1,8 @@
 import type { Table } from '@tanstack/react-table'
 import { Settings2 } from 'lucide-react'
 
+import './types'
+
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -31,7 +33,7 @@ export function ViewOptions<T>({ table }: { table: Table<T> }) {
             onCheckedChange={(v) => c.toggleVisibility(!!v)}
             onSelect={(e) => e.preventDefault()}
           >
-            {(c.columnDef.meta as { label?: string } | undefined)?.label ?? c.id}
+            {c.columnDef.meta?.label ?? c.id}
           </DropdownMenuCheckboxItem>
         ))}
       </DropdownMenuContent>

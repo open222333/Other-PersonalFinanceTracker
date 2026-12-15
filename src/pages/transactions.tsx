@@ -31,6 +31,7 @@ import { useDeleteTransactions, useTransactions, type FlowSummary } from '@/feat
 import { TX_TYPE_LABEL, TX_TYPES, toForm, type Transaction, type TransactionForm } from '@/features/transactions/schema'
 import { TransactionFormDialog } from '@/features/transactions/transaction-form-dialog'
 import { TxAmount, TxTypeBadge } from '@/features/transactions/tx-display'
+import { TransactionMobileList } from '@/features/transactions/tx-mobile-list'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { useListParams } from '@/hooks/use-list-params'
 import { formatDay, matchPreset, PERIOD_PRESETS, todayYmd } from '@/lib/date'
@@ -132,7 +133,7 @@ export function TransactionsPage() {
       },
       {
         accessorKey: 'type',
-        meta: { label: '類型' },
+        meta: { label: '類型', hideBelowXl: true },
         enableSorting: false,
         header: '類型',
         cell: ({ row }) => <TxTypeBadge type={row.original.type} />,
@@ -166,7 +167,7 @@ export function TransactionsPage() {
       },
       {
         id: 'detail',
-        meta: { label: '對象 / 備註' },
+        meta: { label: '對象 / 備註', hideBelowXl: true },
         enableSorting: false,
         header: '對象 / 備註',
         cell: ({ row }) => {
@@ -281,6 +282,15 @@ export function TransactionsPage() {
         rowSelection={selection}
         onRowSelectionChange={setSelection}
         onRowClick={canEdit ? openEdit : undefined}
+        mobileView={(list) => (
+          <TransactionMobileList
+            rows={list}
+            categoryLabel={(t) => (t.type === 'transfer' ? '轉帳' : categoryPath(categories.map, t.category_id))}
+            accountLabel={(t) => (t.type === 'transfer' ? `${accountName(t.account_id)} → ${accountName(t.to_account_id)}` : accountName(t.account_id))}
+            currencyOf={currencyOf}
+            onSelect={canEdit ? openEdit : undefined}
+          />
+        )}
         toolbar={(table) => (
           <>
             <div className="relative w-full sm:w-56">

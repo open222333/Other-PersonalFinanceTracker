@@ -1,0 +1,37 @@
+# 推送到 main 或開 PR 時檢查：型別、lint、測試、正式建置，並確認正式 bundle 不含 mock API。
+# 只做檢查，不部署（部署流程見 TODO.md「B. 部署設定」）。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      # 正式建置使用 .env.production（VITE_API_MOCK=false）；明確設定避免被其他環境變數覆寫
+      - run: npm run build
+        env:
+          VITE_API_MOCK: 'false'
+          VITE_GUEST_MODE: 'false'
+      - run: npm run check:bundle

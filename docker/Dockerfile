@@ -17,6 +17,7 @@ RUN npm run build
 FROM nginx:1.27-alpine
 # templates/*.template 會在啟動時以環境變數替換後放到 conf.d/
 COPY docker/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY docker/security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 ENV API_UPSTREAM=http://api:8000
 EXPOSE 80
