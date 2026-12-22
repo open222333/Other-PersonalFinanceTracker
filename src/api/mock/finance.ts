@@ -2,14 +2,17 @@
  * Mock 後端的計算邏輯：帳戶餘額、本位幣換算、總覽彙總。
  * 對應真實後端的 services/（CLAUDE.md §5：餘額不存欄位，由期初餘額 + 收支推導）。
  */
-import { BASE_CURRENCY, FX_TO_BASE, pad, ymd, type AccountType, type MockDb, type TransactionRecord } from './db'
+import { FX_TO_BASE, pad, ymd, type AccountType, type LedgerData, type TransactionRecord } from './db'
 import { fromUnits, toUnits } from './decimal'
 
-/** 外幣 units → 本位幣 units */
-export const toBase = (units: number, currency: string) => Math.round(units * (FX_TO_BASE[currency] ?? 1))
+/** 1 單位 currency = ? 單位 base（以新台幣交叉換算） */
+export const fxRate = (currency: string, base: string) => (FX_TO_BASE[currency] ?? 1) / (FX_TO_BASE[base] ?? 1)
+
+/** 外幣 units → 帳本本位幣 units */
+export const toBase = (units: number, currency: string, base: string) => Math.round(units * fxRate(currency, base))
 
 /** 各帳戶目前餘額（units） */
-export function accountBalances(db: MockDb): Map<string, number> {
+export function accountBalances(db: LedgerData): Map<string, number> {
   const bal = new Map(db.accounts.map((a) => [a.id, toUnits(a.opening_balance)]))
   const addTo = (id: string, units: number) => bal.set(id, (bal.get(id) ?? 0) + units)
   for (const t of db.transactions) {
@@ -24,7 +27,7 @@ export function accountBalances(db: MockDb): Map<string, number> {
   return bal
 }
 
-export function transactionCounts(db: MockDb, key: 'account' | 'category'): Map<string, number> {
+export function transactionCounts(db: LedgerData, key: 'account' | 'category'): Map<string, number> {
   const counts = new Map<string, number>()
   const inc = (id: string | null) => id && counts.set(id, (counts.get(id) ?? 0) + 1)
   for (const t of db.transactions) {
@@ -37,22 +40,22 @@ export function transactionCounts(db: MockDb, key: 'account' | 'category'): Map<
 }
 
 /** 收入 / 支出合計（本位幣 units，不含轉帳） */
-export function sumFlows(db: MockDb, rows: TransactionRecord[]) {
+export function sumFlows(db: LedgerData, rows: TransactionRecord[]) {
   const currency = new Map(db.accounts.map((a) => [a.id, a.currency]))
   let income = 0
   let expense = 0
   for (const t of rows) {
     if (t.type === 'transfer') continue
-    const units = toBase(toUnits(t.amount), currency.get(t.account_id) ?? BASE_CURRENCY)
+    const units = toBase(toUnits(t.amount), currency.get(t.account_id) ?? db.base_currency, db.base_currency)
     if (t.type === 'income') income += units
     else expense += units
   }
   return { income, expense }
 }
 
-export const flowSummary = (db: MockDb, rows: TransactionRecord[]) => {
+export const flowSummary = (db: LedgerData, rows: TransactionRecord[]) => {
   const { income, expense } = sumFlows(db, rows)
-  return { base_currency: BASE_CURRENCY, income: fromUnits(income), expense: fromUnits(expense), net: fromUnits(income - expense) }
+  return { base_currency: db.base_currency, income: fromUnits(income), expense: fromUnits(expense), net: fromUnits(income - expense) }
 }
 
 export const monthOf = (date: string) => date.slice(0, 7)
@@ -64,13 +67,13 @@ export function shiftMonth(month: string, delta: number) {
 }
 
 /** GET /dashboard/summary */
-export function dashboardSummary(db: MockDb, month = ymd(new Date()).slice(0, 7)) {
+export function dashboardSummary(db: LedgerData, month = ymd(new Date()).slice(0, 7)) {
   const balances = accountBalances(db)
   let assets = 0
   let liabilities = 0
   const byType = new Map<AccountType, number>()
   for (const a of db.accounts) {
-    const value = toBase(balances.get(a.id) ?? 0, a.currency)
+    const value = toBase(balances.get(a.id) ?? 0, a.currency, db.base_currency)
     // 負債類帳戶有正餘額（例如信用卡溢繳）仍視為資產；一般帳戶透支視為負債
     if (value >= 0) {
       assets += value
@@ -96,7 +99,7 @@ export function dashboardSummary(db: MockDb, month = ymd(new Date()).slice(0, 7)
     if (t.type !== 'expense' || !t.category_id) continue
     const c = cats.get(t.category_id)
     const top = c?.parent_id ?? c?.id ?? 'unknown'
-    byCategory.set(top, (byCategory.get(top) ?? 0) + toBase(toUnits(t.amount), currency.get(t.account_id) ?? BASE_CURRENCY))
+    byCategory.set(top, (byCategory.get(top) ?? 0) + toBase(toUnits(t.amount), currency.get(t.account_id) ?? db.base_currency, db.base_currency))
   }
   const ranked = [...byCategory.entries()].sort((a, b) => b[1] - a[1])
   const top = ranked.slice(0, 6).map(([id, units]) => ({ category_id: id, name: cats.get(id)?.name ?? '未分類', amount: fromUnits(units) }))
@@ -105,7 +108,7 @@ export function dashboardSummary(db: MockDb, month = ymd(new Date()).slice(0, 7)
 
   const TYPE_ORDER: AccountType[] = ['bank', 'cash', 'e_wallet', 'brokerage', 'credit_card', 'loan']
   return {
-    base_currency: BASE_CURRENCY,
+    base_currency: db.base_currency,
     as_of: ymd(new Date()),
     month,
     net_worth: fromUnits(assets - liabilities),
@@ -119,8 +122,9 @@ export function dashboardSummary(db: MockDb, month = ymd(new Date()).slice(0, 7)
     monthly,
     expense_by_category: top,
     assets_by_type: TYPE_ORDER.filter((t) => (byType.get(t) ?? 0) > 0).map((type) => ({ type, amount: fromUnits(byType.get(type)!) })),
-    fx_rates: Object.entries(FX_TO_BASE)
-      .filter(([c]) => c !== BASE_CURRENCY && db.accounts.some((a) => a.currency === c))
-      .map(([currency, rate]) => ({ currency, rate: String(rate) })),
+    fx_rates: [...new Set(db.accounts.map((a) => a.currency))]
+      .filter((c) => c !== db.base_currency)
+      .sort()
+      .map((currency) => ({ currency, rate: String(Number(fxRate(currency, db.base_currency).toFixed(6))) })),
   }
 }

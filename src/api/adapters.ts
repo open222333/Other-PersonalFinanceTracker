@@ -31,7 +31,7 @@ export function toUser(raw: Raw): User {
     username: String(raw.username ?? ''),
     name: String(raw.name ?? raw.display_name ?? raw.username ?? ''),
     email: raw.email ? String(raw.email) : undefined,
-    role: (raw.role as User['role']) ?? 'viewer',
+    role: (raw.role as User['role']) ?? 'member',
   }
 }
 

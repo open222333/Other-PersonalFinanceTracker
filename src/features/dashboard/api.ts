@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { api } from '@/api/client'
+import { useLedgerId } from '@/features/ledgers/api'
+import { ledgerPath } from '@/features/ledgers/store'
 import type { AccountType } from '@/features/accounts/schema'
 
 /** GET /dashboard/summary：金額皆為本位幣字串，由後端計算 */
@@ -26,10 +28,13 @@ export interface DashboardSummary {
   fx_rates: { currency: string; rate: string }[]
 }
 
-export const dashboardKeys = { summary: (month?: string) => ['dashboard', 'summary', month ?? 'current'] as const }
+export const dashboardKeys = { summary: (lid: string, month?: string) => ['dashboard', lid, 'summary', month ?? 'current'] as const }
 
-export const useDashboardSummary = (month?: string) =>
-  useQuery({
-    queryKey: dashboardKeys.summary(month),
-    queryFn: ({ signal }) => api.get<DashboardSummary>('/dashboard/summary', { month }, signal),
+export function useDashboardSummary(month?: string) {
+  const lid = useLedgerId()
+  return useQuery({
+    queryKey: dashboardKeys.summary(lid, month),
+    queryFn: ({ signal }) => api.get<DashboardSummary>(ledgerPath('/dashboard/summary', lid), { month }, signal),
+    enabled: !!lid,
   })
+}

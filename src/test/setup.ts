@@ -3,10 +3,12 @@ import { cleanup } from '@testing-library/react'
 import { afterEach } from 'vitest'
 
 import { useAuth } from '@/features/auth/store'
+import { useLedgerStore } from '@/features/ledgers/store'
 
 afterEach(() => {
   cleanup()
   useAuth.getState().clear()
+  useLedgerStore.getState().setLedgerId(null)
   localStorage.clear()
 })
 

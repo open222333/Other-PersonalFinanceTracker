@@ -5,6 +5,8 @@ import { toast } from 'sonner'
 import { toListQuery, toPaginated } from '@/api/adapters'
 import { api } from '@/api/client'
 import type { ListParams, Paginated } from '@/api/types'
+import { useLedgerId } from '@/features/ledgers/api'
+import { ledgerPath } from '@/features/ledgers/store'
 import { invalidateFinance } from '@/lib/finance-query'
 
 import type { Transaction, TransactionInput } from './schema'
@@ -25,14 +27,16 @@ export interface TransactionList extends Paginated<Transaction> {
 
 export const transactionKeys = {
   all: ['transactions'] as const,
-  list: (p: ListParams) => [...transactionKeys.all, 'list', p] as const,
+  list: (lid: string, p: ListParams) => [...transactionKeys.all, lid, 'list', p] as const,
 }
 
 export function useTransactions(params: ListParams) {
+  const lid = useLedgerId()
   return useQuery({
-    queryKey: transactionKeys.list(params),
+    queryKey: transactionKeys.list(lid, params),
+    enabled: !!lid,
     queryFn: async ({ signal }): Promise<TransactionList> => {
-      const raw = await api.get<{ summary?: FlowSummary }>(BASE, toListQuery(params), signal)
+      const raw = await api.get<{ summary?: FlowSummary }>(ledgerPath(BASE, lid), toListQuery(params), signal)
       return { ...toPaginated<Transaction>(raw, params), summary: raw?.summary }
     },
     placeholderData: keepPreviousData,
@@ -41,10 +45,11 @@ export function useTransactions(params: ListParams) {
 
 export function useSaveTransaction() {
   const qc = useQueryClient()
+  const lid = useLedgerId()
   return useMutation({
     meta: { silent: true }, // 由表單顯示錯誤
     mutationFn: ({ id, data }: { id?: string; data: TransactionInput }) =>
-      id ? api.patch<Transaction>(`${BASE}/${id}`, data) : api.post<Transaction>(BASE, data),
+      id ? api.patch<Transaction>(ledgerPath(`${BASE}/${id}`, lid), data) : api.post<Transaction>(ledgerPath(BASE, lid), data),
     onSuccess: (_t, { id }) => {
       invalidateFinance(qc)
       toast.success(id ? '已更新收支' : '已新增收支')
@@ -54,9 +59,10 @@ export function useSaveTransaction() {
 
 export function useDeleteTransactions() {
   const qc = useQueryClient()
+  const lid = useLedgerId()
   return useMutation({
     mutationFn: (ids: string[]) =>
-      ids.length === 1 ? api.delete(`${BASE}/${ids[0]}`) : api.post(`${BASE}/bulk-delete`, { ids }),
+      ids.length === 1 ? api.delete(ledgerPath(`${BASE}/${ids[0]}`, lid)) : api.post(ledgerPath(`${BASE}/bulk-delete`, lid), { ids }),
     onSuccess: (_r, ids) => {
       invalidateFinance(qc)
       toast.success(`已刪除 ${ids.length} 筆收支`)

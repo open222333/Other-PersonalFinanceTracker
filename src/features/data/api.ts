@@ -8,6 +8,8 @@ import type { ListParams } from '@/api/types'
 import type { TxType } from '@/features/transactions/schema'
 import { todayYmd } from '@/lib/date'
 import { saveCsv, saveFile } from '@/lib/file'
+import { useLedgerId } from '@/features/ledgers/api'
+import { ledgerPath } from '@/features/ledgers/store'
 import { invalidateFinance } from '@/lib/finance-query'
 
 export interface ImportRow {
@@ -53,23 +55,28 @@ export interface RestoreResult {
 
 const stamp = () => todayYmd().replace(/-/g, '')
 
-/** 依目前篩選條件匯出收支 CSV（不分頁） */
-export async function downloadTransactionsCsv(params: ListParams = {}) {
+/** 檔名不可用的字元換成底線 */
+const safeName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '_').trim() || '帳本'
+
+/** 依目前篩選條件匯出目前帳本的收支 CSV（不分頁） */
+export async function downloadTransactionsCsv(params: ListParams = {}, ledgerName = '') {
   const { page: _page, pageSize: _size, ...filters } = params
-  const text = await api.get<string>('/export/transactions', toListQuery(filters))
-  saveCsv(text, `收支明細-${stamp()}.csv`)
+  const text = await api.get<string>(ledgerPath('/export/transactions'), toListQuery(filters))
+  saveCsv(text, `收支明細-${ledgerName ? `${safeName(ledgerName)}-` : ''}${stamp()}.csv`)
 }
 
-export async function downloadBackup() {
-  const backup = await api.get<unknown>('/export/backup')
-  saveFile(JSON.stringify(backup, null, 2), `個人財務備份-${stamp()}.json`, 'application/json')
+/** 目前帳本的完整備份（只含這個帳本） */
+export async function downloadBackup(ledgerName = '') {
+  const backup = await api.get<unknown>(ledgerPath('/export/backup'))
+  saveFile(JSON.stringify(backup, null, 2), `個人財務備份-${ledgerName ? `${safeName(ledgerName)}-` : ''}${stamp()}.json`, 'application/json')
 }
 
 export function useImportTransactions() {
   const qc = useQueryClient()
+  const lid = useLedgerId()
   return useMutation({
     meta: { silent: true }, // 由頁面顯示錯誤
-    mutationFn: (v: { content: string; dry_run: boolean } & ImportOptions) => api.post<ImportResult>('/import/transactions', v),
+    mutationFn: (v: { content: string; dry_run: boolean } & ImportOptions) => api.post<ImportResult>(ledgerPath('/import/transactions', lid), v),
     onSuccess: (r) => {
       if (r.dry_run) return
       invalidateFinance(qc)
@@ -80,9 +87,10 @@ export function useImportTransactions() {
 
 export function useRestoreBackup() {
   const qc = useQueryClient()
+  const lid = useLedgerId()
   return useMutation({
     meta: { silent: true },
-    mutationFn: (v: { backup: unknown; dry_run: boolean }) => api.post<RestoreResult>('/import/backup', v),
+    mutationFn: (v: { backup: unknown; dry_run: boolean }) => api.post<RestoreResult>(ledgerPath('/import/backup', lid), v),
     onSuccess: (r) => {
       if (r.dry_run) return
       invalidateFinance(qc)

@@ -11,7 +11,7 @@
 
 - **M0、M1 已完成**（前端 + mock API）：帳戶、分類、收支明細、總覽、分類管理。進度表見 `README.md`。
 - **匯入匯出已完成**（原屬 M5，提前實作）：收支 CSV 匯入（預覽 → 寫入）/ 匯出、完整備份 JSON 匯出 / 還原。格式規格見 `docs/data-format.md`。
-- **多會員已定案、尚未實作**：每人有獨立帳本，帳本可邀請其他會員成為共用帳本（§5.1）。目前程式仍是單一帳本。
+- **M1.5 多會員與帳本已完成（前端 + mock）**：每人有獨立帳本，可邀請其他會員成為共用帳本（§5.1）。mock 的端點（`src/api/mock/index.ts`、`ledgers.ts`）與隔離測試（`src/__tests__/ledgers.test.ts`）是 M2 後端的規格。
 - 待辦與待決定事項（含與 StockPulse 串接）見 `TODO.md`。
 - 尚無後端與資料庫：資料來自 `src/api/mock/`（記憶體內，重新整理即重置）。mock 的端點、驗證與回應格式就是 M2 後端要實作的規格。
 - 模板的範例資源（projects、analytics、charts 頁）已移除；模板的訪客模式程式碼保留但關閉，所有頁面都在 `<RequireAuth />` 底下。
@@ -156,11 +156,15 @@ fx_rates            date, base, quote, rate             UNIQUE(date, base, quote
 4. **資料隔離**：帳本內所有資料表都有 `ledger_id`；所有查詢都以帳本過濾；同一筆資料參照的帳戶、分類必須屬於同一帳本。**不是成員的帳本一律回 404**（不透露帳本是否存在）。
 5. **名稱唯一性**（帳戶、分類）以帳本為範圍。
 6. **記帳人**：收支、交易記錄 `created_by` / `updated_by`；共用帳本的列表與詳細資料顯示是誰記的。
-7. **匯入匯出、備份**以帳本為單位：備份只含該帳本；還原只取代該帳本，限 owner。
+7. **匯入匯出、備份**以帳本為單位：備份只含該帳本；還原只取代該帳本，限 owner。後端的資料表主鍵是全域唯一（UUID），還原到別的帳本時要重新產生 id、並依對照表改寫參照；備份內的 `created_by` 只保留仍是成員的會員，其餘設為 null。
 8. **刪除帳本**：限 owner，需輸入帳本名稱確認，刪除帳本內全部資料。**刪除會員**：自己是唯一 owner 的帳本一併刪除（需確認）；有其他成員的帳本須先移交 owner。
 9. **市場資料**（標的、報價、匯率）是全域共用，不屬於任何帳本。
 10. **不支援跨帳本轉帳**：個人帳本與共用帳本之間的資金往來，兩邊各記一筆（例如個人帳本記「轉帳出去」支出、共用帳本記收入）。
 11. 每個帳本有自己的本位幣（`ledgers.base_currency`），總覽、報表以帳本本位幣計算。
+12. **記帳人由後端決定**：新增時 `created_by` = 登入者，修改時更新 `updated_by`；請求中帶的值一律忽略。
+13. **停用的會員**視同未登入（既有 token 立即失效）；登入可用帳號或 Email。
+
+mock 的範例資料（`src/api/mock/db.ts`）：`admin`（管理員，「我的帳本」與「家庭共用」的擁有者）、`amy`（「家庭共用」的編輯者）、`viewer`（「家庭共用」的檢視者），每人另有自己的「我的帳本」；密碼與帳號相同。
 
 ## 6. 金額與數值規則（重要）
 
@@ -195,7 +199,7 @@ fx_rates            date, base, quote, rate             UNIQUE(date, base, quote
 | 匯率 | `GET /fx-rates`、`PUT /fx-rates` |
 | 總覽 | `GET /dashboard/summary?month=YYYY-MM`（淨資產、本月與上月收支、近 6 月收支、本月支出分類、資產配置、使用中的匯率） |
 | 報表 | `GET /reports/cashflow`、`/reports/categories`、`/reports/net-worth`、`/reports/investments`、`/reports/dividends` |
-| 匯入匯出 | `GET /export/transactions`（CSV，篩選同收支列表）、`GET /export/backup`（JSON）、`POST /import/transactions`（`dry_run` 預覽）、`POST /import/backup`（`dry_run` 預覽，確認後取代全部）；M3 加 `POST /import/trades`。格式與回應見 `docs/data-format.md` |
+| 匯入匯出 | `GET /export/transactions`（CSV，篩選同收支列表）、`GET /export/backup`（JSON）、`POST /import/transactions`（`dry_run` 預覽）、`POST /import/backup`（`dry_run` 預覽，確認後取代整個帳本，限 owner）；M3 加 `POST /import/trades`。格式與回應見 `docs/data-format.md` |
 
 ## 8. 前端頁面與導覽
 
@@ -265,7 +269,7 @@ fx_rates            date, base, quote, rate             UNIQUE(date, base, quote
 |---|---|
 | M0 ✅ | 模板改名（`package.json`、`VITE_APP_NAME`、README）、關閉訪客模式、移除範例資源 |
 | M1 ✅ | 前端 + mock API：帳戶、分類、收支明細、總覽 |
-| M1.5 | 多會員與帳本（先在 mock 實作，作為 M2 規格）：帳本切換器、帳本設定與成員、邀請、帳本角色權限、資料改以帳本隔離、會員管理 |
+| M1.5 ✅ | 多會員與帳本（先在 mock 實作，作為 M2 規格）：帳本切換器、帳本設定與成員、邀請、帳本角色權限、資料改以帳本隔離、會員管理 |
 | M2 | 後端骨架：FastAPI、資料庫遷移、登入 / 註冊、帳本與成員；帳戶 / 分類 / 收支 API（帳本隔離）；前端改接真實後端；compose 加入 `api`、`db` |
 | M3 | 投資：標的、交易、持股計算、股利、手動報價 |
 | M4 | 自動報價與匯率、淨資產快照、報表 |

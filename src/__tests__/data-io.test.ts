@@ -10,10 +10,13 @@ import { BOM, detectDelimiter, guardFormula, parseCsv, stripBom, toCsv, unguardF
 import sample from '../../docs/samples/transactions-sample.csv?raw'
 
 type Transport = ReturnType<typeof createMockTransport>
+
+/** 帳本內的端點自動加上 /ledgers/led_0001（admin 的個人帳本）；全域端點維持原路徑 */
+const scopedUrl = (url: string) => (/^\/(auth|ledgers|me|admin)(\/|$|\?)/.test(url) ? url : `/ledgers/led_0001${url}`)
 let t: Transport
 
 const request = (method: string, url: string, body?: unknown, token = 'mock-token:admin') =>
-  t(`/api/v1${url}`, {
+  t(`/api/v1${scopedUrl(url)}`, {
     method,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
@@ -160,7 +163,8 @@ describe('import transactions', () => {
     expect(r.body.detail).toContain('找不到標題列')
     const noAccount = await importCsv('日期,金額\n2026-11-21,-10\n')
     expect(noAccount.body.detail).toContain('檔案沒有「帳戶」欄位')
-    expect((await call('POST', '/import/transactions', { content: 'x' }, 'mock-token:viewer')).status).toBe(403)
+    expect((await call('POST', '/ledgers/led_0002/import/transactions', { content: 'x' }, 'mock-token:viewer')).status).toBe(403)
+    expect((await call('POST', '/import/transactions', { content: 'x' }, 'mock-token:viewer')).status).toBe(404)
   })
 
   it('requires to_amount for cross-currency transfers', async () => {

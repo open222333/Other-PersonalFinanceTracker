@@ -18,7 +18,7 @@ import {
 } from '@/features/data/format'
 import { guardFormula, parseCsv, toCsv, unguardFormula } from '@/lib/csv'
 
-import { BASE_CURRENCY, type AccountRecord, type CategoryRecord, type MockDb, type TransactionRecord, type TxType } from './db'
+import { type AccountRecord, type CategoryRecord, type LedgerData, type TransactionRecord, type TxType } from './db'
 import { now, str, validateAccount, validateCategory, validateTransaction, type Body } from './validate'
 
 const TYPE_LABEL: Record<TxType, string> = { expense: '支出', income: '收入', transfer: '轉帳' }
@@ -35,7 +35,7 @@ export class ImportError extends Error {}
 
 // ── 共用 ──
 
-export function categoryPathName(db: MockDb, id: string | null): string {
+export function categoryPathName(db: LedgerData, id: string | null): string {
   if (!id) return ''
   const c = db.categories.find((x) => x.id === id)
   if (!c) return ''
@@ -77,7 +77,7 @@ const normHeader = (s: string) => s.replace(/^\uFEFF/, '').trim().toLowerCase().
 
 // ── 匯出 ──
 
-export function exportTransactionsCsv(db: MockDb, rows: TransactionRecord[]): string {
+export function exportTransactionsCsv(db: LedgerData, rows: TransactionRecord[]): string {
   const accName = new Map(db.accounts.map((a) => [a.id, a.name]))
   const sorted = [...rows].sort((a, b) => a.date.localeCompare(b.date) || a.created_at.localeCompare(b.created_at))
   const text = (s: string) => guardFormula(s)
@@ -101,12 +101,12 @@ export function exportTransactionsCsv(db: MockDb, rows: TransactionRecord[]): st
   )
 }
 
-export function exportBackup(db: MockDb) {
+export function exportBackup(db: LedgerData) {
   return {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     exported_at: now(),
-    base_currency: BASE_CURRENCY,
+    base_currency: db.base_currency,
     counts: { accounts: db.accounts.length, categories: db.categories.length, transactions: db.transactions.length },
     accounts: db.accounts,
     categories: db.categories,
@@ -125,6 +125,8 @@ export interface ImportOptions {
   /** 收入 / 支出列沒有分類時使用的分類 */
   defaultExpenseCategoryId?: string | null
   defaultIncomeCategoryId?: string | null
+  /** 匯入者（記帳人） */
+  userId?: string | null
 }
 
 export interface ImportRowResult {
@@ -171,7 +173,7 @@ export function detectBankFormat(headerCells: string[]): BankFormat | null {
   return BANK_FORMATS.find((f) => f.signature.every((alt) => alt.split('|').some((h) => headers.has(normHeader(h))))) ?? null
 }
 
-export function importTransactionsCsv(db: MockDb, content: string, opts: ImportOptions) {
+export function importTransactionsCsv(db: LedgerData, content: string, opts: ImportOptions) {
   if (new Blob([content]).size > IMPORT_LIMITS.maxBytes) throw new ImportError(`檔案超過 ${IMPORT_LIMITS.maxBytes / 1024 / 1024} MB`)
   const table = parseCsv(content)
   const isBlank = (r: string[]) => r.every((c) => c.trim() === '')
@@ -206,7 +208,7 @@ export function importTransactionsCsv(db: MockDb, content: string, opts: ImportO
   warnings.push(...mapped.duplicated.map((h) => `欄位「${h}」重複，只使用第一個`))
   const bank = detectBankFormat(table[headerAt])
 
-  const work: MockDb = structuredClone(db)
+  const work: LedgerData = structuredClone(db)
   const existing = new Set(db.transactions.map(dupKey))
   const createdCategories: string[] = []
   const rows: ImportRowResult[] = []
@@ -363,7 +365,8 @@ export function importTransactionsCsv(db: MockDb, content: string, opts: ImportO
     const duplicate = existing.has(dupKey(v.value))
     if (!(duplicate && opts.skipDuplicates)) {
       const at = now()
-      work.transactions.push({ ...v.value, id: nextId('tx', ++work.seq.transaction, 6), created_at: at, updated_at: at })
+      const by = opts.userId ?? null
+      work.transactions.push({ ...v.value, id: nextId('tx', ++work.seq.transaction, 6), created_by: by, updated_by: by, created_at: at, updated_at: at })
       imported++
     }
     rows.push({
@@ -398,7 +401,7 @@ export function importTransactionsCsv(db: MockDb, content: string, opts: ImportO
 const isObj = (v: unknown): v is Body => !!v && typeof v === 'object' && !Array.isArray(v)
 const seqOf = (ids: string[]) => Math.max(0, ...ids.map((id) => Number(/(\d+)$/.exec(id)?.[1] ?? 0)))
 
-export function restoreBackup(db: MockDb, raw: unknown, { dryRun }: { dryRun: boolean }) {
+export function restoreBackup(db: LedgerData, raw: unknown, { dryRun, memberIds }: { dryRun: boolean; memberIds?: Set<string> }) {
   if (!isObj(raw) || raw.format !== BACKUP_FORMAT) throw new ImportError('不是本系統的備份檔（format 需為 pft-backup）')
   if (typeof raw.version !== 'number' || raw.version > BACKUP_VERSION) throw new ImportError(`不支援的備份版本：${String(raw.version)}`)
   for (const key of ['accounts', 'categories', 'transactions'] as const) {
@@ -406,7 +409,14 @@ export function restoreBackup(db: MockDb, raw: unknown, { dryRun }: { dryRun: bo
   }
   const errors: string[] = []
   const fail = (where: string, msgs: string[]) => errors.length < 20 && errors.push(`${where}：${msgs.join('；')}`)
-  const fresh: MockDb = { users: db.users, accounts: [], categories: [], transactions: [], seq: { account: 0, category: 0, transaction: 0 } }
+  const fresh: LedgerData = {
+    ledger_id: db.ledger_id,
+    base_currency: db.base_currency,
+    accounts: [],
+    categories: [],
+    transactions: [],
+    seq: { account: 0, category: 0, transaction: 0 },
+  }
   const seen = new Set<string>()
   const idOf = (r: Body, where: string) => {
     const id = str(r.id)
@@ -455,7 +465,9 @@ export function restoreBackup(db: MockDb, raw: unknown, { dryRun }: { dryRun: bo
     const id = idOf(t, where)
     const v = validateTransaction(fresh, t)
     if (v.errors) return fail(`收支 ${str(t.date) || where}（${str(t.id) || i}）`, v.errors.map((e) => e.msg))
-    if (id) fresh.transactions.push({ ...v.value, id, ...stamp(t) })
+    // 記帳人只保留本帳本成員；其他（例如從別的系統來的備份）清為 null
+    const by = (v: unknown) => (typeof v === 'string' && (memberIds?.has(v) ?? true) ? v : null)
+    if (id) fresh.transactions.push({ ...v.value, id, created_by: by(t.created_by), updated_by: by(t.updated_by), ...stamp(t) })
   })
 
   if (errors.length) throw new ImportError(`備份檔有 ${errors.length >= 20 ? '20 個以上' : errors.length} 個錯誤：${errors.join('\n')}`)
@@ -465,7 +477,7 @@ export function restoreBackup(db: MockDb, raw: unknown, { dryRun }: { dryRun: bo
     category: seqOf(fresh.categories.map((c) => c.id)),
     transaction: seqOf(fresh.transactions.map((t) => t.id)),
   }
-  const counts = (d: MockDb) => ({ accounts: d.accounts.length, categories: d.categories.length, transactions: d.transactions.length })
+  const counts = (d: LedgerData) => ({ accounts: d.accounts.length, categories: d.categories.length, transactions: d.transactions.length })
   const result = { dry_run: dryRun, exported_at: str(raw.exported_at) || null, backup: counts(fresh), current: counts(db) }
   if (!dryRun) {
     db.accounts = fresh.accounts

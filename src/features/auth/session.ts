@@ -5,7 +5,9 @@ import { useLocation, useNavigate } from 'react-router'
 import type { User } from '@/api/types'
 import { env } from '@/config/env'
 
-import { hasRole, useAuth } from './store'
+import { useCurrentLedger } from '@/features/ledgers/api'
+
+import { useAuth } from './store'
 
 /** 登入頁網址（登入後導回 redirect） */
 export const loginPath = (redirect?: string) =>
@@ -19,18 +21,25 @@ export interface SessionInfo {
   isAuthenticated: boolean
   /** 未登入、以訪客身分瀏覽 */
   isGuest: boolean
-  /** 可新增 / 編輯 / 刪除（admin、operator） */
+  /** 可在目前帳本新增 / 編輯 / 刪除（帳本角色為擁有者或編輯者） */
   canEdit: boolean
+  /** 目前帳本的擁有者 */
+  isOwner: boolean
+  /** 全域管理員（只能管理會員帳號） */
+  isAdmin: boolean
 }
 
 export function useSession(): SessionInfo {
   const token = useAuth((s) => s.token)
   const user = useAuth((s) => s.user)
+  const ledger = useCurrentLedger()
   return {
     user,
     isAuthenticated: !!token,
     isGuest: !token,
-    canEdit: !!token && hasRole(user, 'admin', 'operator'),
+    canEdit: !!token && ledger.canEdit,
+    isOwner: !!token && ledger.isOwner,
+    isAdmin: !!token && user?.role === 'admin',
   }
 }
 

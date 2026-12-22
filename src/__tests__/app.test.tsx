@@ -1,13 +1,15 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
 import type { User } from '@/api/types'
 import { useAuth } from '@/features/auth/store'
+import { useLedgerStore } from '@/features/ledgers/store'
 import { renderApp } from '@/test/render'
 
-const ADMIN: User = { id: 'u_1', username: 'admin', name: '管理員', role: 'admin' }
-const VIEWER: User = { id: 'u_2', username: 'viewer', name: '檢視者', role: 'viewer' }
+const ADMIN: User = { id: 'usr_0001', username: 'admin', name: '管理員', role: 'admin' }
+const AMY: User = { id: 'usr_0002', username: 'amy', name: 'Amy', role: 'member' }
+const VIEWER: User = { id: 'usr_0003', username: 'viewer', name: '檢視者', role: 'member' }
 const signInAs = (user: User) => useAuth.getState().setSession({ token: `mock-token:${user.username}`, user })
 
 describe('auth', () => {
@@ -97,8 +99,9 @@ describe('pages', () => {
     expect(within(screen.getByRole('region', { name: '收入分類' })).getByText('薪資')).toBeInTheDocument()
   })
 
-  it('hides write actions from viewers', async () => {
+  it('hides write actions from ledger viewers', async () => {
     signInAs(VIEWER)
+    useLedgerStore.getState().setLedgerId('led_0002') // viewer 在「家庭共用」是檢視者
     renderApp('/transactions')
     await screen.findByRole('table')
     expect(screen.queryByRole('button', { name: /記一筆/ })).not.toBeInTheDocument()
@@ -109,5 +112,77 @@ describe('pages', () => {
     signInAs(ADMIN)
     renderApp('/does-not-exist')
     expect(await screen.findByText('找不到頁面', { selector: 'h1' })).toBeInTheDocument()
+  })
+})
+
+describe('ledgers', () => {
+  it('starts in my personal ledger and switches to a shared one', async () => {
+    signInAs(ADMIN)
+    const { router } = renderApp('/accounts?x=1')
+    expect(await screen.findByText('台新 薪轉戶', {}, { timeout: 5000 })).toBeInTheDocument()
+    const switcher = screen.getAllByRole('button', { name: /目前帳本：我的帳本/ })[0]
+    await userEvent.click(switcher)
+    await userEvent.click(await screen.findByRole('menuitem', { name: /家庭共用/ }))
+    expect(await screen.findByText('家庭共同帳戶')).toBeInTheDocument()
+    expect(screen.queryByText('台新 薪轉戶')).not.toBeInTheDocument()
+    expect(router.state.location.search).toBe('') // 切換時清掉屬於原帳本的篩選
+    expect(useLedgerStore.getState().ledgerId).toBe('led_0002')
+  })
+
+  it('invites a member, who accepts from their account page', async () => {
+    signInAs(ADMIN)
+    const { router } = renderApp('/ledger')
+    expect(await screen.findByText('邀請成員', {}, { timeout: 5000 })).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('帳號或 Email'), 'amy')
+    await userEvent.click(screen.getByRole('button', { name: /送出邀請/ }))
+    expect(await screen.findByRole('button', { name: '撤回給 Amy 的邀請' })).toBeInTheDocument()
+
+    // 同一個 mock 後端，換成 Amy 登入
+    await act(async () => {
+      signInAs(AMY)
+      await router.navigate('/account')
+    })
+    expect(await screen.findByText(/管理員 邀請你成為編輯者/, {}, { timeout: 5000 })).toBeInTheDocument() // 首次載入 lazy 路由
+    await userEvent.click(screen.getByRole('button', { name: /接受/ }))
+    await waitFor(() => expect(useLedgerStore.getState().ledgerId).toBe('led_0001'), { timeout: 3000 })
+    await waitFor(() => expect(router.state.location.pathname).toBe('/dashboard'), { timeout: 3000 })
+    expect((await screen.findAllByRole('button', { name: /目前帳本：我的帳本/ })).length).toBeGreaterThan(0)
+  })
+
+  it('rebuilds the ledger page when switching ledgers (no duplicated cards)', async () => {
+    signInAs(ADMIN)
+    renderApp('/ledger')
+    expect(await screen.findByText('邀請成員', {}, { timeout: 5000 })).toBeInTheDocument()
+    for (const name of ['家庭共用', '我的帳本']) {
+      await userEvent.click(screen.getAllByRole('button', { name: /目前帳本：/ })[0])
+      await userEvent.click(await screen.findByRole('menuitem', { name: new RegExp(name) }))
+      expect(await screen.findByText(`「${name}」的帳本資訊、成員與邀請`)).toBeInTheDocument()
+      await waitFor(() => expect(screen.getAllByText('邀請成員')).toHaveLength(1))
+      expect(screen.getAllByText('帳本資訊')).toHaveLength(1)
+    }
+  })
+
+  it('shows members and roles; non-owners cannot invite', async () => {
+    signInAs(AMY)
+    useLedgerStore.getState().setLedgerId('led_0002')
+    renderApp('/ledger')
+    expect(await screen.findByText('成員', { selector: '[data-slot=card-title]' }, { timeout: 5000 })).toBeInTheDocument()
+    expect(await screen.findByText('檢視者', { selector: '[data-slot=badge]' })).toBeInTheDocument()
+    expect(screen.queryByText('邀請成員')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /刪除帳本/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /退出帳本/ })).toBeEnabled()
+  })
+
+  it('lets admins manage users; members cannot', async () => {
+    signInAs(ADMIN)
+    renderApp('/admin/users')
+    expect(await screen.findByText('Amy', {}, { timeout: 5000 })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /新增會員/ })).toBeInTheDocument()
+  })
+
+  it('blocks the admin page for members', async () => {
+    signInAs(AMY)
+    renderApp('/admin/users')
+    expect(await screen.findByText('需要管理員權限', {}, { timeout: 5000 })).toBeInTheDocument()
   })
 })

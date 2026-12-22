@@ -20,7 +20,8 @@ import { useTransactions } from '@/features/transactions/api'
 import { TX_TYPE_COLOR } from '@/features/transactions/schema'
 import { TxAmount } from '@/features/transactions/tx-display'
 import { formatDay, formatMonth, monthRange } from '@/lib/date'
-import { BASE_CURRENCY, chartValue, formatCompact, formatMoney } from '@/lib/money'
+import { useBaseCurrency } from '@/features/ledgers/api'
+import { chartValue, formatCompact, formatMoney } from '@/lib/money'
 import { cn } from '@/lib/utils'
 
 function StatCard({
@@ -71,13 +72,14 @@ const flowLegend: LegendItem[] = [
 
 export function DashboardPage() {
   const { user, canEdit } = useSession()
+  const base = useBaseCurrency()
   const s = useDashboardSummary()
   const recent = useTransactions({ page: 1, pageSize: 8, sort: 'date', order: 'desc' })
   const accounts = useAccountMap()
   const categories = useCategoryMap()
 
   const d = s.data
-  const cur = d?.base_currency ?? BASE_CURRENCY
+  const cur = d?.base_currency ?? base
   const month = d?.month
   const range = month ? monthRange(month) : undefined
   const monthLink = (type: string) => (range ? `/transactions?type=${type}&date_from=${range.from}&date_to=${range.to}` : '/transactions')
@@ -251,7 +253,7 @@ export function DashboardPage() {
                         <div className="text-muted-foreground truncate text-xs">{sub}</div>
                       </div>
                     </div>
-                    <TxAmount tx={t} currency={acc?.currency ?? BASE_CURRENCY} toCurrency={to?.currency} />
+                    <TxAmount tx={t} currency={acc?.currency ?? cur} toCurrency={to?.currency} />
                   </li>
                 )
               })}

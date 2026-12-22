@@ -27,6 +27,7 @@ import { useSession } from '@/features/auth/session'
 import { useCategoryMap } from '@/features/categories/api'
 import { categoryOptions, categoryPath } from '@/features/categories/schema'
 import { downloadTransactionsCsv } from '@/features/data/api'
+import { useBaseCurrency, useCurrentLedger, useMemberNames } from '@/features/ledgers/api'
 import { useDeleteTransactions, useTransactions, type FlowSummary } from '@/features/transactions/api'
 import { TX_TYPE_LABEL, TX_TYPES, toForm, type Transaction, type TransactionForm } from '@/features/transactions/schema'
 import { TransactionFormDialog } from '@/features/transactions/transaction-form-dialog'
@@ -35,13 +36,13 @@ import { TransactionMobileList } from '@/features/transactions/tx-mobile-list'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { useListParams } from '@/hooks/use-list-params'
 import { formatDay, matchPreset, PERIOD_PRESETS, todayYmd } from '@/lib/date'
-import { BASE_CURRENCY, formatMoney } from '@/lib/money'
+import { formatMoney } from '@/lib/money'
 import { errorMessage } from '@/lib/query'
 
 const FILTERS = ['type', 'account_id', 'category_id', 'date_from', 'date_to']
 const typeOptions = TX_TYPES.map((t) => ({ value: t, label: TX_TYPE_LABEL[t] }))
 
-function SummaryBar({ summary, loading }: { summary?: FlowSummary; loading: boolean }) {
+function SummaryBar({ summary, loading, base }: { summary?: FlowSummary; loading: boolean; base: string }) {
   const items = [
     { label: '收入', value: summary?.income, className: 'text-emerald-600 dark:text-emerald-400' },
     { label: '支出', value: summary?.expense, className: '' },
@@ -57,7 +58,7 @@ function SummaryBar({ summary, loading }: { summary?: FlowSummary; loading: bool
           </dd>
         </div>
       ))}
-      <p className="text-muted-foreground ml-auto self-center text-xs">不含轉帳；外幣以匯率換算為 {summary?.base_currency ?? BASE_CURRENCY}</p>
+      <p className="text-muted-foreground ml-auto self-center text-xs">不含轉帳；外幣以匯率換算為 {summary?.base_currency ?? base}</p>
     </dl>
   )
 }
@@ -65,6 +66,9 @@ function SummaryBar({ summary, loading }: { summary?: FlowSummary; loading: bool
 export function TransactionsPage() {
   const { params, update, searchParams, setExtra } = useListParams({ sort: 'date', order: 'desc', pageSize: 20, filters: FILTERS })
   const { canEdit } = useSession()
+  const { ledger } = useCurrentLedger()
+  const base = useBaseCurrency()
+  const members = useMemberNames()
   const query = useTransactions(params)
   const accounts = useAccountMap()
   const categories = useCategoryMap()
@@ -89,7 +93,7 @@ export function TransactionsPage() {
   const exportCsv = async () => {
     setExporting(true)
     try {
-      await downloadTransactionsCsv(params)
+      await downloadTransactionsCsv(params, ledger?.name)
     } catch (e) {
       toast.error(errorMessage(e))
     } finally {
@@ -113,7 +117,7 @@ export function TransactionsPage() {
   const duplicate = (t: Transaction) => openCreate({ ...toForm(t), date: todayYmd() })
 
   const accountName = (id: string | null) => (id ? (accounts.map.get(id)?.name ?? '（已刪除的帳戶）') : '')
-  const currencyOf = (id: string | null) => (id ? (accounts.map.get(id)?.currency ?? BASE_CURRENCY) : BASE_CURRENCY)
+  const currencyOf = (id: string | null) => (id ? (accounts.map.get(id)?.currency ?? base) : base)
 
   const accountOptions = useMemo(
     () => [...accounts.map.values()].map((a) => ({ value: a.id, label: a.is_archived ? `${a.name}（已封存）` : a.name })),
@@ -187,6 +191,18 @@ export function TransactionsPage() {
           )
         },
       },
+      // 共用帳本才顯示記帳人
+      ...(members.isShared
+        ? [
+            {
+              id: 'created_by',
+              meta: { label: '記帳人', hideBelowXl: true },
+              enableSorting: false,
+              header: '記帳人',
+              cell: ({ row }) => <span className="text-muted-foreground whitespace-nowrap">{members.name(row.original.created_by)}</span>,
+            } satisfies ColumnDef<Transaction>,
+          ]
+        : []),
       {
         accessorKey: 'amount',
         meta: { label: '金額' },
@@ -236,7 +252,7 @@ export function TransactionsPage() {
         : []),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canEdit, accounts.map, categories.map],
+    [canEdit, accounts.map, categories.map, members, base],
   )
 
   const rows = query.data?.items
@@ -265,7 +281,7 @@ export function TransactionsPage() {
         }
       />
 
-      <SummaryBar summary={query.data?.summary} loading={query.isLoading} />
+      <SummaryBar summary={query.data?.summary} loading={query.isLoading} base={base} />
 
       <DataTable
         tableId="transactions"

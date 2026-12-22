@@ -16,8 +16,8 @@ describe('adapters', () => {
   it('supports FastAPI and Flask login responses', () => {
     const a = toSession({ access_token: 't1', user: { id: 1, username: 'a', name: 'A', role: 'admin' } }, 'a')
     expect(a).toMatchObject({ token: 't1', user: { id: '1', name: 'A', role: 'admin' } })
-    const b = toSession({ success: true, token: 't2', role: 'operator', refresh_token: 'r' }, 'bob')
-    expect(b).toMatchObject({ token: 't2', refreshToken: 'r', user: { username: 'bob', role: 'operator' } })
+    const b = toSession({ success: true, token: 't2', role: 'member', refresh_token: 'r' }, 'bob')
+    expect(b).toMatchObject({ token: 't2', refreshToken: 'r', user: { username: 'bob', role: 'member' } })
     expect(() => toSession({}, 'x')).toThrow('token')
   })
 

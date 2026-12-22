@@ -14,7 +14,9 @@ import type { Account } from '@/features/accounts/schema'
 import { useCategories } from '@/features/categories/api'
 import { categoryOptions } from '@/features/categories/schema'
 import { applyServerErrors, isValidationError } from '@/lib/form-errors'
-import { BASE_CURRENCY, cleanAmountInput } from '@/lib/money'
+import { useAuth } from '@/features/auth/store'
+import { useBaseCurrency, useLedgerId } from '@/features/ledgers/api'
+import { cleanAmountInput } from '@/lib/money'
 import { errorMessage } from '@/lib/query'
 import { cn } from '@/lib/utils'
 
@@ -42,18 +44,19 @@ interface Props {
   onDelete?: (t: Transaction) => void
 }
 
-const LAST_KEY = 'tx:last'
+/** 依「使用者 + 帳本」分開記住，切換帳號或帳本時不會帶到別的帳本的帳戶 */
+const lastKey = (username: string, ledgerId: string) => `pft:tx-last:${username}:${ledgerId}`
 
 /** 記住上次使用的類型 / 帳戶，加快連續記帳 */
-function loadLast(): Partial<TransactionForm> {
+function loadLast(key: string): Partial<TransactionForm> {
   try {
-    return JSON.parse(localStorage.getItem(LAST_KEY) ?? '{}')
+    return JSON.parse(localStorage.getItem(key) ?? '{}')
   } catch {
     return {}
   }
 }
 
-const accountLabel = (a: Account) => `${a.name}${a.currency !== BASE_CURRENCY ? `（${a.currency}）` : ''}${a.is_archived ? '［已封存］' : ''}`
+const accountLabel = (a: Account, base: string) => `${a.name}${a.currency !== base ? `（${a.currency}）` : ''}${a.is_archived ? '［已封存］' : ''}`
 
 function FieldError({ message }: { message?: string }) {
   return message ? <p className="text-destructive text-xs">{message}</p> : null
@@ -61,6 +64,10 @@ function FieldError({ message }: { message?: string }) {
 
 export function TransactionFormDialog({ open, onOpenChange, transaction, defaults, onDelete }: Props) {
   const save = useSaveTransaction()
+  const base = useBaseCurrency()
+  const ledgerId = useLedgerId()
+  const username = useAuth((s) => s.user?.username ?? '')
+  const LAST_KEY = lastKey(username, ledgerId)
   const accountsQ = useAccounts({ includeArchived: true })
   const categoriesQ = useCategories()
   const form = useForm<TransactionForm>({ resolver: zodResolver(transactionForm), defaultValues: emptyTransactionForm() })
@@ -85,7 +92,7 @@ export function TransactionFormDialog({ open, onOpenChange, transaction, default
       form.reset(toForm(transaction))
       return
     }
-    const last = loadLast()
+    const last = loadLast(LAST_KEY)
     const firstActive = accounts.find((a) => !a.is_archived)?.id ?? ''
     const lastAccount = accounts.some((a) => a.id === last.account_id && !a.is_archived) ? last.account_id : undefined
     form.reset({
@@ -173,7 +180,7 @@ export function TransactionFormDialog({ open, onOpenChange, transaction, default
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-2">
-              <Label htmlFor="tx-amount">金額{fromAccount && fromAccount.currency !== BASE_CURRENCY ? `（${fromAccount.currency}）` : ''}</Label>
+              <Label htmlFor="tx-amount">金額{fromAccount && fromAccount.currency !== base ? `（${fromAccount.currency}）` : ''}</Label>
               <Input id="tx-amount" inputMode="decimal" autoComplete="off" placeholder="0" aria-invalid={!!errors.amount} {...amountProps('amount')} />
               <FieldError message={errors.amount?.message} />
             </div>
@@ -198,7 +205,7 @@ export function TransactionFormDialog({ open, onOpenChange, transaction, default
                     <SelectContent>
                       {selectable(field.value).map((a) => (
                         <SelectItem key={a.id} value={a.id}>
-                          {accountLabel(a)}
+                          {accountLabel(a, base)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -224,7 +231,7 @@ export function TransactionFormDialog({ open, onOpenChange, transaction, default
                           .filter((a) => a.id !== accountId)
                           .map((a) => (
                             <SelectItem key={a.id} value={a.id}>
-                              {accountLabel(a)}
+                              {accountLabel(a, base)}
                             </SelectItem>
                           ))}
                       </SelectContent>

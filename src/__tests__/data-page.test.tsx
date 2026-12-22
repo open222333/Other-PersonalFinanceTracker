@@ -58,7 +58,7 @@ describe('data page', () => {
   it('restores a backup after confirmation', async () => {
     signIn()
     const other = createMockTransport({ latencyMs: 0 })
-    const res = await other('/api/v1/export/backup', { method: 'GET', headers: { Authorization: 'Bearer mock-token:admin' } })
+    const res = await other('/api/v1/ledgers/led_0001/export/backup', { method: 'GET', headers: { Authorization: 'Bearer mock-token:admin' } })
     const backup = await res.json()
     backup.transactions = backup.transactions.slice(0, 5)
 

@@ -1,4 +1,4 @@
-import { ChevronRight, LogIn, LogOut, Menu, Monitor, Moon, Search, Settings, Sun } from 'lucide-react'
+import { ChevronRight, LogIn, LogOut, Menu, Monitor, Moon, Search, Settings, Sun, UserCog, UserRound } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useLocation, useMatches, useNavigate } from 'react-router'
 
@@ -16,7 +16,7 @@ import {
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { loginPath, useLogout, useSession } from '@/features/auth/session'
 
-import { Brand, SidebarNav } from './sidebar'
+import { Brand, SidebarLedger, SidebarNav } from './sidebar'
 
 export interface RouteHandle {
   crumb?: string
@@ -63,6 +63,7 @@ export function Topbar({ onOpenCommand }: { onOpenCommand: () => void }) {
           <SheetTitle className="sr-only">選單</SheetTitle>
           <SheetDescription className="sr-only">主要導覽</SheetDescription>
           <Brand />
+          <SidebarLedger onNavigate={() => setMobileOpen(false)} />
           <SidebarNav onNavigate={() => setMobileOpen(false)} />
         </SheetContent>
       </Sheet>
@@ -115,12 +116,21 @@ export function Topbar({ onOpenCommand }: { onOpenCommand: () => void }) {
               <DropdownMenuLabel className="text-foreground">
                 <div className="font-medium">{user?.name}</div>
                 <div className="text-muted-foreground text-xs font-normal">
-                  {user?.username} · {user?.role}
+                  {user?.username}
+                  {user?.role === 'admin' && ' · 管理員'}
                 </div>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => navigate('/account')}>
+                <UserRound /> 我的帳號
+              </DropdownMenuItem>
+              {user?.role === 'admin' && (
+                <DropdownMenuItem onClick={() => navigate('/admin/users')}>
+                  <UserCog /> 會員管理
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onClick={() => navigate('/settings')}>
-                <Settings /> 設定
+                <Settings /> 分類與設定
               </DropdownMenuItem>
               <DropdownMenuItem onClick={logout}>
                 <LogOut /> 登出

@@ -24,7 +24,8 @@ import { useAccounts, useDeleteAccount, useSaveAccount } from '@/features/accoun
 import { ACCOUNT_TYPE_COLOR, ACCOUNT_TYPE_LABEL, ACCOUNT_TYPES, type Account } from '@/features/accounts/schema'
 import { useSession } from '@/features/auth/session'
 import { useDashboardSummary } from '@/features/dashboard/api'
-import { BASE_CURRENCY, formatMoney, isNegative } from '@/lib/money'
+import { useBaseCurrency } from '@/features/ledgers/api'
+import { formatMoney, isNegative } from '@/lib/money'
 import { errorMessage } from '@/lib/query'
 import { cn } from '@/lib/utils'
 
@@ -71,12 +72,13 @@ interface CardProps {
 }
 
 function AccountCard({ a, canEdit, onEdit, onToggleArchive, onDelete }: CardProps) {
+  const base = useBaseCurrency()
   return (
     <Card className={cn('gap-3', a.is_archived && 'opacity-70')}>
       <CardHeader>
         <CardTitle className="flex min-w-0 items-center gap-2">
           <span className="truncate">{a.name}</span>
-          {a.currency !== BASE_CURRENCY && <Badge variant="outline">{a.currency}</Badge>}
+          {a.currency !== base && <Badge variant="outline">{a.currency}</Badge>}
           {a.is_archived && <Badge variant="secondary">已封存</Badge>}
         </CardTitle>
         <CardDescription>{a.transaction_count} 筆收支</CardDescription>

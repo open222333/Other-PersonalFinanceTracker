@@ -1,8 +1,8 @@
-import type { MockDb, TransactionRecord } from './db'
+import type { LedgerData, TransactionRecord } from './db'
 import { toUnits } from './decimal'
 
 /** GET /transactions 與 GET /export/transactions 共用的篩選與排序 */
-export function queryTransactions(db: MockDb, query: URLSearchParams): TransactionRecord[] {
+export function queryTransactions(db: LedgerData, query: URLSearchParams): TransactionRecord[] {
   let rows = [...db.transactions]
   const list = (key: string) => query.get(key)?.split(',').filter(Boolean) ?? []
   const types = list('type')

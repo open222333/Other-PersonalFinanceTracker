@@ -6,8 +6,11 @@ import { fromUnits, toUnits } from '@/api/mock/decimal'
 
 type Transport = ReturnType<typeof createMockTransport>
 
+/** 帳本內的端點自動加上 /ledgers/led_0001（admin 的個人帳本）；全域端點維持原路徑 */
+const scopedUrl = (url: string) => (/^\/(auth|ledgers|me|admin)(\/|$|\?)/.test(url) ? url : `/ledgers/led_0001${url}`)
+
 const call = async (t: Transport, method: string, url: string, body?: unknown, token = 'mock-token:admin') => {
-  const res = await t(`/api/v1${url}`, {
+  const res = await t(`/api/v1${scopedUrl(url)}`, {
     method,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
@@ -52,9 +55,11 @@ describe('mock api: auth', () => {
   })
 
   it('keeps viewer read-only', async () => {
-    expect((await call(t, 'GET', '/accounts', undefined, 'mock-token:viewer')).status).toBe(200)
-    expect((await call(t, 'POST', '/accounts', { name: 'x' }, 'mock-token:viewer')).status).toBe(403)
-    expect((await call(t, 'DELETE', '/transactions/tx_000001', undefined, 'mock-token:viewer')).status).toBe(403)
+    // viewer 在「家庭共用」是檢視者：可讀不可寫；admin 的個人帳本則完全看不到
+    expect((await call(t, 'GET', '/ledgers/led_0002/accounts', undefined, 'mock-token:viewer')).status).toBe(200)
+    expect((await call(t, 'POST', '/ledgers/led_0002/accounts', { name: 'x' }, 'mock-token:viewer')).status).toBe(403)
+    expect((await call(t, 'DELETE', '/ledgers/led_0002/transactions/tx_000001', undefined, 'mock-token:viewer')).status).toBe(403)
+    expect((await call(t, 'GET', '/accounts', undefined, 'mock-token:viewer')).status).toBe(404)
   })
 })
 

@@ -5,22 +5,27 @@ import { toast } from 'sonner'
 
 import { toPaginated } from '@/api/adapters'
 import { api } from '@/api/client'
+import { useLedgerId } from '@/features/ledgers/api'
+import { ledgerPath } from '@/features/ledgers/store'
 import { invalidateFinance } from '@/lib/finance-query'
 
 import type { Account, AccountInput } from './schema'
 
 const BASE = '/accounts'
 
+/** query key 都包含帳本 id：切換帳本時不會拿到別的帳本的快取 */
 export const accountKeys = {
   all: ['accounts'] as const,
-  list: (includeArchived: boolean) => [...accountKeys.all, 'list', { includeArchived }] as const,
+  list: (lid: string, includeArchived: boolean) => [...accountKeys.all, lid, 'list', { includeArchived }] as const,
 }
 
 export function useAccounts({ includeArchived = false } = {}) {
+  const lid = useLedgerId()
   return useQuery({
-    queryKey: accountKeys.list(includeArchived),
+    queryKey: accountKeys.list(lid, includeArchived),
     queryFn: async ({ signal }) =>
-      toPaginated<Account>(await api.get(BASE, { include_archived: includeArchived || undefined }, signal)).items,
+      toPaginated<Account>(await api.get(ledgerPath(BASE, lid), { include_archived: includeArchived || undefined }, signal)).items,
+    enabled: !!lid,
   })
 }
 
@@ -33,10 +38,11 @@ export function useAccountMap() {
 
 export function useSaveAccount() {
   const qc = useQueryClient()
+  const lid = useLedgerId()
   return useMutation({
     meta: { silent: true }, // 由表單顯示錯誤
     mutationFn: ({ id, data }: { id?: string; data: Partial<AccountInput> }) =>
-      id ? api.patch<Account>(`${BASE}/${id}`, data) : api.post<Account>(BASE, data),
+      id ? api.patch<Account>(ledgerPath(`${BASE}/${id}`, lid), data) : api.post<Account>(ledgerPath(BASE, lid), data),
     onSuccess: (a, { id, data }) => {
       invalidateFinance(qc)
       if (!id) toast.success(`已建立「${a.name}」`)
@@ -48,8 +54,9 @@ export function useSaveAccount() {
 
 export function useDeleteAccount() {
   const qc = useQueryClient()
+  const lid = useLedgerId()
   return useMutation({
-    mutationFn: (a: Account) => api.delete(`${BASE}/${a.id}`),
+    mutationFn: (a: Account) => api.delete(ledgerPath(`${BASE}/${a.id}`, lid)),
     onSuccess: (_r, a) => {
       invalidateFinance(qc)
       toast.success(`已刪除「${a.name}」`)

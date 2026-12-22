@@ -6,6 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { visibleNav } from '@/config/nav'
 import { env } from '@/config/env'
 import { loginPath, useSession } from '@/features/auth/session'
+import { LedgerSwitcher } from '@/features/ledgers/ledger-switcher'
 import { cn } from '@/lib/utils'
 
 import { useUi } from './ui-store'
@@ -56,6 +57,17 @@ export function SidebarNav({ collapsed = false, onNavigate }: { collapsed?: bool
   )
 }
 
+/** 帳本切換器（登入後才顯示） */
+export function SidebarLedger({ collapsed = false, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {
+  const { isGuest } = useSession()
+  if (isGuest) return null
+  return (
+    <div className={cn('border-b px-2 pb-2', collapsed && 'flex justify-center')}>
+      <LedgerSwitcher collapsed={collapsed} onNavigate={onNavigate} />
+    </div>
+  )
+}
+
 export function Brand({ collapsed = false }: { collapsed?: boolean }) {
   return (
     <div className={cn('flex h-14 shrink-0 items-center gap-2 px-4', collapsed && 'justify-center px-0')}>
@@ -79,6 +91,7 @@ export function Sidebar() {
       )}
     >
       <Brand collapsed={collapsed} />
+      <SidebarLedger collapsed={collapsed} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <SidebarNav collapsed={collapsed} />
       </div>

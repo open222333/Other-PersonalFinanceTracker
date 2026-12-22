@@ -62,20 +62,21 @@
 - [ ] **成本計算**：預設加權平均成本；或改用 FIFO
 - [ ] **順序**：預設 匯率 → 股票 → 收益總覽；手機版面修正要不要先做
 
-## 多會員與帳本（M1.5，規格見 CLAUDE.md §5.1）
+## 多會員與帳本（M1.5，規格見 CLAUDE.md §5.1）✅
 
-已決定：每位會員有獨立帳本，可邀請其他會員成為共用帳本。建議在 M2 後端之前完成（資料表結構會受影響）。
+前端 + mock 已完成；M2 後端照 mock 的端點與 `src/__tests__/ledgers.test.ts` 的隔離測試實作。
 
-- [ ] Mock：資料加上 `ledger_id`，端點移到 `/ledgers/{ledger_id}/…`，非成員 404、角色不足 403
-- [ ] Mock：會員、帳本、成員、邀請資料與端點；註冊時建立個人帳本與預設分類
-- [ ] 前端：帳本切換器（側欄頂端）、目前帳本存在 store、query key 含帳本 id、切換時清快取
-- [ ] 前端：權限改由帳本角色（owner / editor / viewer）決定
-- [ ] 前端：帳本設定頁（名稱、本位幣、成員、邀請、退出 / 移交 / 刪除）
-- [ ] 前端：我的帳號頁（修改密碼、待接受的邀請）；會員管理頁（admin）
-- [ ] 共用帳本顯示「記帳人」（`created_by`）
-- [ ] 匯入匯出、備份改為以帳本為單位
-- [ ] 測試：每個帳本端點的隔離（別的帳本 → 404）與角色（→ 403）
-- [ ] 待決定：註冊方式（預設由 admin 建立帳號）、是否需要跨帳本合併淨資產（預設不做）
+- [x] Mock：資料以帳本隔離（每個帳本一份 book），端點移到 `/ledgers/{ledger_id}/…`，非成員 404、角色不足 403
+- [x] Mock：會員、帳本、成員、邀請、會員管理、修改密碼、註冊（預設關閉）；新會員自動建立個人帳本與預設分類
+- [x] 前端：帳本切換器（側欄頂端）、目前帳本存在 store、query key 含帳本 id、切換時清掉屬於原帳本的篩選
+- [x] 前端：權限改由帳本角色（owner / editor / viewer）決定
+- [x] 前端：「成員與共用」頁（名稱、本位幣、成員與角色、邀請、退出 / 移交 / 刪除）
+- [x] 前端：「我的帳號」頁（修改密碼、帳本邀請、我的帳本、外觀）；「會員管理」頁（admin）
+- [x] 共用帳本顯示「記帳人」（`created_by`，由後端依登入者設定）
+- [x] 匯入匯出、備份以帳本為單位；還原限擁有者
+- [x] 測試：30 個帳本端點的隔離（非成員 → 404）與角色（→ 403）
+- [ ] 待決定：註冊方式（目前預設由 admin 建立帳號）、是否需要跨帳本合併淨資產（目前不做）
+- [ ] M2 注意：資料表主鍵用 UUID；還原到別的帳本時重新產生 id（見 CLAUDE.md §5.1 第 7 點）
 
 ## 銀行交易明細匯入
 
@@ -171,8 +172,8 @@ StockPulse（`Other-StockPulse`）：公開的台股資訊網站（證交所、�
 - [ ] **金額顯示以 `Number()` 轉換**：`AMOUNT_RE` 允許 14 位整數 + 2 位小數（16 位有效數字），超過 double 精度時顯示會失真 — 檔案：`src/lib/money.ts:50,61` — 建議：`Intl.NumberFormat.format()` 直接傳字串（ES2023 支援精確小數）；`isNegative` 改判斷字串開頭 `-` — 優先度：低 — 加入：2026-12-13
 - [ ] **總覽在前端計算比較百分比與資產占比**，與 CLAUDE.md §6-4「前端不對金額做計算」不一致 — 檔案：`src/pages/dashboard.tsx:58-65,199` — 建議：`/dashboard/summary` 回傳 `month_income_change_pct` 等欄位與 `assets_by_type[].share`，前端只顯示 — 優先度：低 — 加入：2026-12-13
 - [ ] **帳戶頁為了三個總計呼叫整個總覽 API** — 檔案：`src/pages/accounts.tsx:31-63` — 建議：`GET /accounts` 回應加 `totals`（資產、負債、淨資產、使用的匯率），或另開輕量端點；M2 設計 API 時一併決定 — 優先度：低 — 加入：2026-12-13
-- [ ] **mock 刪除不存在的資料回 204**（規格應為 404）— 檔案：`src/api/mock/index.ts:81-87,159-163` — 建議：先檢查存在再刪除，並補測試，避免 M2 照抄 — 優先度：低 — 加入：2026-12-13
-- [ ] **localStorage 鍵名不一致、未依使用者區分**：`tx:last`、`table:*:columns` 與 `pft:auth`、`pft:theme` 前綴不同；`tx:last` 記住的帳戶 id 在切換帳號 / 帳本（M1.5）後會帶到別人的帳本 — 檔案：`src/features/transactions/transaction-form-dialog.tsx:45`、`src/components/data-table/data-table.tsx:48,63` — 建議：統一 `pft:` 前綴，`tx:last` 的 key 含使用者 / 帳本 id，登出時清除 — 優先度：低 — 加入：2026-12-13
+- [x] **mock 刪除不存在的資料回 204**（規格應為 404；M1.5 重寫端點時已改為 404，並加測試）— 檔案：`src/api/mock/index.ts:81-87,159-163` — 建議：先檢查存在再刪除，並補測試，避免 M2 照抄 — 優先度：低 — 加入：2026-12-13
+- [ ] **localStorage 鍵名不一致、未依使用者區分**（M1.5 已處理 `tx:last` → `pft:tx-last:{帳號}:{帳本}`；剩 `table:*:columns` 前綴未統一）：`tx:last`、`table:*:columns` 與 `pft:auth`、`pft:theme` 前綴不同；`tx:last` 記住的帳戶 id 在切換帳號 / 帳本（M1.5）後會帶到別人的帳本 — 檔案：`src/features/transactions/transaction-form-dialog.tsx:45`、`src/components/data-table/data-table.tsx:48,63` — 建議：統一 `pft:` 前綴，`tx:last` 的 key 含使用者 / 帳本 id，登出時清除 — 優先度：低 — 加入：2026-12-13
 - [ ] **打包體積警告門檻被調高**，可能掩蓋 chunk 過大 — 檔案：`vite.config.ts:19`（`chunkSizeWarningLimit: 800`）— 建議：用 `rollup-plugin-visualizer` 檢查一次，必要時以 `manualChunks` 拆出 recharts / radix，再把門檻調回預設 — 優先度：低 — 加入：2026-12-13
 - [ ] **mock 總覽重複掃描全部收支**：`inMonth` 每個月重掃一次（共 8 次），`accountOut` 單筆也重算全部餘額 — 檔案：`src/api/mock/finance.ts:81-89`、`src/api/mock/index.ts:49-53` — 建議：mock 先依月份分組一次；M2 後端以 SQL `GROUP BY` 計算，不要照搬迴圈寫法 — 優先度：低 — 加入：2026-12-13
 - [ ] **未使用的模板元件** — 檔案：`src/components/charts/heatmap.tsx`（沒有任何引用）— 建議：刪除，或等報表（M4）需要時再加回 — 優先度：低 — 加入：2026-12-13

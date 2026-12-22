@@ -10,3 +10,6 @@ export async function login(username: string, password: string): Promise<Session
 export async function fetchMe(): Promise<User> {
   return toUser(await api.get<Record<string, unknown>>('/auth/me'))
 }
+
+export const changePassword = (current_password: string, new_password: string) =>
+  api.post<void>('/auth/change-password', { current_password, new_password })

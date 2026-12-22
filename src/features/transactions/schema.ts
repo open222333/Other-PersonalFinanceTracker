@@ -26,6 +26,9 @@ export interface Transaction {
   payee: string
   note: string
   tags: string[]
+  /** 記帳人（會員 id，後端依登入者設定） */
+  created_by?: string | null
+  updated_by?: string | null
   created_at: string
   updated_at: string
 }

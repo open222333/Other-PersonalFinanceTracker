@@ -20,7 +20,8 @@ export interface User {
   username: string
   name: string
   email?: string
-  role: 'admin' | 'operator' | 'viewer'
+  /** 全域角色：admin 只能管理會員帳號；帳本內的權限看帳本角色（features/ledgers） */
+  role: 'admin' | 'member'
 }
 
 export interface Session {

@@ -6,6 +6,7 @@ import { ThemeProvider } from '@/components/theme-provider'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useAuth } from '@/features/auth/store'
+import { useLedgerStore } from '@/features/ledgers/store'
 import { createQueryClient } from '@/lib/query'
 import { createRouter } from '@/router'
 
@@ -16,7 +17,10 @@ export default function App() {
   useEffect(
     () =>
       useAuth.subscribe((s, prev) => {
-        if (s.token !== prev.token) queryClient.resetQueries()
+        if (s.token === prev.token) return
+        queryClient.resetQueries()
+        // 登出後不沿用上一位使用者選的帳本
+        if (!s.token) useLedgerStore.getState().setLedgerId(null)
       }),
     [queryClient],
   )

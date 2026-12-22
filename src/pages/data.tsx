@@ -14,6 +14,7 @@ import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useAccounts } from '@/features/accounts/api'
 import { useSession } from '@/features/auth/session'
+import { useBaseCurrency, useCurrentLedger } from '@/features/ledgers/api'
 import { useCategories } from '@/features/categories/api'
 import { categoryOptions } from '@/features/categories/schema'
 import {
@@ -29,7 +30,7 @@ import { BANK_AMOUNT_COLUMNS, BANK_FORMATS, buildTransactionTemplate, IMPORT_LIM
 import { TX_TYPE_LABEL } from '@/features/transactions/schema'
 import { PERIOD_PRESETS } from '@/lib/date'
 import { readTextFile, saveFile } from '@/lib/file'
-import { BASE_CURRENCY, formatMoney } from '@/lib/money'
+import { formatMoney } from '@/lib/money'
 import { errorMessage } from '@/lib/query'
 import { cn } from '@/lib/utils'
 
@@ -112,7 +113,7 @@ function Section({ title, description, children }: { title: string; description?
 
 // ── 匯出 ──
 
-function ExportCard() {
+function ExportCard({ ledgerName }: { ledgerName: string }) {
   const [period, setPeriod] = useState('all')
   const [busy, setBusy] = useState<'csv' | 'backup' | null>(null)
   const run = async (kind: 'csv' | 'backup') => {
@@ -120,8 +121,8 @@ function ExportCard() {
     try {
       if (kind === 'csv') {
         const r = PERIOD_PRESETS.find((p) => p.value === period)!.range()
-        await downloadTransactionsCsv({ date_from: r.from, date_to: r.to })
-      } else await downloadBackup()
+        await downloadTransactionsCsv({ date_from: r.from, date_to: r.to }, ledgerName)
+      } else await downloadBackup(ledgerName)
     } catch (e) {
       toast.error(errorMessage(e))
     } finally {
@@ -154,7 +155,7 @@ function ExportCard() {
             </Button>
           </div>
         </Section>
-        <Section title="完整備份（JSON）" description="包含所有帳戶、分類與收支，可在「還原備份」整份還原。">
+        <Section title="完整備份（JSON）" description="包含這個帳本的所有帳戶、分類與收支，可在「還原備份」整份還原。">
           <div>
             <Button variant="outline" onClick={() => run('backup')} disabled={!!busy}>
               {busy === 'backup' ? <Loader2 className="animate-spin" /> : <DatabaseBackup />} 下載備份
@@ -306,6 +307,7 @@ const NONE = '__none__'
 function ImportCard({ canEdit }: { canEdit: boolean }) {
   const mutation = useImportTransactions()
   const accounts = useAccounts()
+  const base = useBaseCurrency()
   const categories = useCategories()
   const [file, setFile] = useState<{ name: string; content: string; encoding: string } | null>(null)
   // 預設分類未選過時（undefined）自動用「其他支出」「其他收入」
@@ -413,7 +415,7 @@ function ImportCard({ canEdit }: { canEdit: boolean }) {
                     {(accounts.data ?? []).map((a) => (
                       <SelectItem key={a.id} value={a.id}>
                         {a.name}
-                        {a.currency !== BASE_CURRENCY ? `（${a.currency}）` : ''}
+                        {a.currency !== base ? `（${a.currency}）` : ''}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -529,7 +531,7 @@ function ImportCard({ canEdit }: { canEdit: boolean }) {
 
 // ── 還原備份 ──
 
-function RestoreCard({ canEdit }: { canEdit: boolean }) {
+function RestoreCard({ isOwner }: { isOwner: boolean }) {
   const mutation = useRestoreBackup()
   const [backup, setBackup] = useState<{ name: string; data: unknown } | null>(null)
   const [confirm, setConfirm] = useState(false)
@@ -557,11 +559,11 @@ function RestoreCard({ canEdit }: { canEdit: boolean }) {
     <Card>
       <CardHeader>
         <CardTitle>還原備份</CardTitle>
-        <CardDescription>以「完整備份（JSON）」取代目前所有帳戶、分類與收支。建議先下載一份目前的備份。</CardDescription>
+        <CardDescription>以「完整備份（JSON）」取代這個帳本的所有帳戶、分類與收支（其他帳本不受影響）。建議先下載一份目前的備份。</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {!canEdit ? (
-          <p className="text-muted-foreground text-sm">檢視者無法還原備份。</p>
+        {!isOwner ? (
+          <p className="text-muted-foreground text-sm">只有帳本擁有者可以還原備份。</p>
         ) : (
           <>
             <FilePicker accept=".json,application/json" label="選擇備份檔" hint="副檔名 .json，由本系統匯出" onFile={pick} />
@@ -623,13 +625,14 @@ function RestoreCard({ canEdit }: { canEdit: boolean }) {
 }
 
 export function DataPage() {
-  const { canEdit } = useSession()
+  const { canEdit, isOwner } = useSession()
+  const { ledger } = useCurrentLedger()
   return (
     <>
-      <PageHeader title="匯入匯出" description="匯入 CSV 收支、匯出收支或完整備份、還原備份" />
-      <ExportCard />
+      <PageHeader title="匯入匯出" description={`「${ledger?.name ?? ''}」的匯入、匯出與備份；每個帳本各自獨立`} />
+      <ExportCard ledgerName={ledger?.name ?? ''} />
       <ImportCard canEdit={canEdit} />
-      <RestoreCard canEdit={canEdit} />
+      <RestoreCard isOwner={isOwner} />
     </>
   )
 }

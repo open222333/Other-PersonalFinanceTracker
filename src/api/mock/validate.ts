@@ -1,5 +1,5 @@
 /** Mock 後端的輸入驗證（真實後端以 Pydantic 處理）；錯誤格式比照 FastAPI 422 */
-import type { AccountRecord, AccountType, CategoryKind, CategoryRecord, MockDb, TransactionRecord, TxType } from './db'
+import type { AccountRecord, AccountType, CategoryKind, CategoryRecord, LedgerData, TransactionRecord, TxType } from './db'
 import { normalize } from './decimal'
 import { transactionCounts } from './finance'
 import { json, type MockResult } from './router'
@@ -17,7 +17,7 @@ export const invalid = (errors: FieldErrors): MockResult =>
 export const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
 export const now = () => new Date().toISOString()
 
-export function validateAccount(db: MockDb, b: Body, current?: AccountRecord) {
+export function validateAccount(db: LedgerData, b: Body, current?: AccountRecord) {
   const errors: FieldErrors = []
   const name = str(b.name)
   if (!name) errors.push({ field: 'name', msg: '請輸入名稱' })
@@ -41,7 +41,7 @@ export function validateAccount(db: MockDb, b: Body, current?: AccountRecord) {
   }
 }
 
-export function validateCategory(db: MockDb, b: Body, current?: CategoryRecord) {
+export function validateCategory(db: LedgerData, b: Body, current?: CategoryRecord) {
   const errors: FieldErrors = []
   const name = str(b.name)
   const kind = (current?.kind ?? b.kind) as CategoryKind
@@ -61,7 +61,7 @@ export function validateCategory(db: MockDb, b: Body, current?: CategoryRecord) 
   return { value: { name, kind, parent_id: parentId } }
 }
 
-export function validateTransaction(db: MockDb, b: Body, current?: TransactionRecord) {
+export function validateTransaction(db: LedgerData, b: Body, current?: TransactionRecord) {
   const errors: FieldErrors = []
   const type = b.type as TxType
   const account = db.accounts.find((a) => a.id === b.account_id)
