@@ -116,7 +116,7 @@ export function DashboardPage() {
             {money(d?.net_worth)}
           </StatCard>
           <StatCard label="本月收入" icon={TrendingUp} to={monthLink('income')} loading={s.isLoading} hint={d && compare(d.month_income, d.prev_month_income, '收入')}>
-            <span className="text-emerald-600 dark:text-emerald-400">{money(d?.month_income)}</span>
+            <span className="text-positive">{money(d?.month_income)}</span>
           </StatCard>
           <StatCard label="本月支出" icon={TrendingDown} to={monthLink('expense')} loading={s.isLoading} hint={d && compare(d.month_expense, d.prev_month_expense, '支出')}>
             {money(d?.month_expense)}

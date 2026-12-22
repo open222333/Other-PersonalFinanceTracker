@@ -17,11 +17,19 @@ export const invalid = (errors: FieldErrors): MockResult =>
 export const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
 export const now = () => new Date().toISOString()
 
+/** 欄位長度上限（與前端表單一致；M2 後端的 Pydantic 與資料表欄位照此設定） */
+export const MAX_LEN = { accountName: 50, accountNote: 200, categoryName: 30, payee: 100, note: 500, tags: 200, ledgerName: 50, displayName: 50 } as const
+/** 以字元（code point）計算長度，中文、emoji 都算 1 */
+export const tooLong = (s: string, max: number) => [...s].length > max
+const maxMsg = (max: number) => `最多 ${max} 字`
+
 export function validateAccount(db: LedgerData, b: Body, current?: AccountRecord) {
   const errors: FieldErrors = []
   const name = str(b.name)
   if (!name) errors.push({ field: 'name', msg: '請輸入名稱' })
+  else if (tooLong(name, MAX_LEN.accountName)) errors.push({ field: 'name', msg: maxMsg(MAX_LEN.accountName) })
   else if (db.accounts.some((a) => a.name === name && a.id !== current?.id)) errors.push({ field: 'name', msg: '名稱已存在' })
+  if (tooLong(str(b.note), MAX_LEN.accountNote)) errors.push({ field: 'note', msg: maxMsg(MAX_LEN.accountNote) })
   if (!ACCOUNT_TYPES.includes(b.type as AccountType)) errors.push({ field: 'type', msg: '類型不正確' })
   if (!CURRENCIES.includes(b.currency as string)) errors.push({ field: 'currency', msg: '不支援的幣別' })
   else if (current && b.currency !== current.currency && transactionCounts(db, 'account').get(current.id))
@@ -55,6 +63,7 @@ export function validateCategory(db: LedgerData, b: Body, current?: CategoryReco
       errors.push({ field: 'parent_id', msg: '有子分類的分類不可再移到其他分類底下' })
   }
   if (!name) errors.push({ field: 'name', msg: '請輸入名稱' })
+  else if (tooLong(name, MAX_LEN.categoryName)) errors.push({ field: 'name', msg: maxMsg(MAX_LEN.categoryName) })
   else if (db.categories.some((c) => c.name === name && c.kind === kind && c.parent_id === parentId && c.id !== current?.id))
     errors.push({ field: 'name', msg: '同一層已有相同名稱' })
   if (errors.length) return { errors }
@@ -95,6 +104,9 @@ export function validateTransaction(db: LedgerData, b: Body, current?: Transacti
     else category_id = category.id
   }
   const tags = Array.isArray(b.tags) ? [...new Set(b.tags.map(str).filter(Boolean))] : []
+  if (tooLong(str(b.payee), MAX_LEN.payee)) errors.push({ field: 'payee', msg: maxMsg(MAX_LEN.payee) })
+  if (tooLong(str(b.note), MAX_LEN.note)) errors.push({ field: 'note', msg: maxMsg(MAX_LEN.note) })
+  if (tooLong(tags.join(','), MAX_LEN.tags)) errors.push({ field: 'tags', msg: `標籤合計${maxMsg(MAX_LEN.tags)}` })
   if (errors.length) return { errors }
   return {
     value: {

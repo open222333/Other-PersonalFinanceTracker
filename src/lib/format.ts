@@ -16,4 +16,7 @@ export function formatRelative(iso: string, now = Date.now()): string {
   return '剛剛'
 }
 
-export const formatNumber = (n: number) => new Intl.NumberFormat('zh-TW').format(n)
+const integer = new Intl.NumberFormat('zh-TW')
+export const formatNumber = (n: number) => integer.format(n)
+/** 筆數、件數 */
+export const formatCount = formatNumber

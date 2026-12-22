@@ -23,6 +23,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAccountMap } from '@/features/accounts/api'
+import { accountLabel } from '@/features/accounts/schema'
 import { useSession } from '@/features/auth/session'
 import { useCategoryMap } from '@/features/categories/api'
 import { categoryOptions, categoryPath } from '@/features/categories/schema'
@@ -44,7 +45,7 @@ const typeOptions = TX_TYPES.map((t) => ({ value: t, label: TX_TYPE_LABEL[t] }))
 
 function SummaryBar({ summary, loading, base }: { summary?: FlowSummary; loading: boolean; base: string }) {
   const items = [
-    { label: '收入', value: summary?.income, className: 'text-emerald-600 dark:text-emerald-400' },
+    { label: '收入', value: summary?.income, className: 'text-positive' },
     { label: '支出', value: summary?.expense, className: '' },
     { label: '結餘', value: summary?.net, className: Number(summary?.net) < 0 ? 'text-destructive' : '' },
   ]
@@ -120,7 +121,7 @@ export function TransactionsPage() {
   const currencyOf = (id: string | null) => (id ? (accounts.map.get(id)?.currency ?? base) : base)
 
   const accountOptions = useMemo(
-    () => [...accounts.map.values()].map((a) => ({ value: a.id, label: a.is_archived ? `${a.name}（已封存）` : a.name })),
+    () => [...accounts.map.values()].map((a) => ({ value: a.id, label: accountLabel(a) })),
     [accounts.map],
   )
   const catOptions = useMemo(() => categoryOptions([...categories.map.values()]).map((o) => ({ value: o.value, label: o.label })), [categories.map])

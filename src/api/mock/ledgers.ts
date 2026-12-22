@@ -14,7 +14,7 @@ import {
   type UserRecord,
 } from './db'
 import { error, json, type MockRequest, type MockResult, type MockRouter } from './router'
-import { CURRENCIES, invalid, now, str, type Body, type FieldErrors } from './validate'
+import { CURRENCIES, invalid, MAX_LEN, now, str, tooLong, type Body, type FieldErrors } from './validate'
 
 type Db = ReturnType<typeof createDb>
 type Handler = (req: MockRequest) => MockResult | Promise<MockResult>
@@ -67,7 +67,7 @@ export function registerLedgerRoutes(router: MockRouter, { db, currentUser, scop
     const name = str(b.name)
     if (!partial || 'name' in b) {
       if (!name) errors.push({ field: 'name', msg: '請輸入帳本名稱' })
-      else if (name.length > 50) errors.push({ field: 'name', msg: '最多 50 字' })
+      else if (tooLong(name, MAX_LEN.ledgerName)) errors.push({ field: 'name', msg: `最多 ${MAX_LEN.ledgerName} 字` })
     }
     if ((!partial || 'base_currency' in b) && !CURRENCIES.includes(b.base_currency as string))
       errors.push({ field: 'base_currency', msg: '不支援的幣別' })
@@ -84,7 +84,7 @@ export function registerLedgerRoutes(router: MockRouter, { db, currentUser, scop
     if (email && !EMAIL_RE.test(email)) errors.push({ field: 'email', msg: 'Email 格式不正確' })
     else if (email && db.users.some((u) => sameName(u.email, email))) errors.push({ field: 'email', msg: 'Email 已被使用' })
     if (typeof b.password !== 'string' || b.password.length < MIN_PASSWORD) errors.push({ field: 'password', msg: `密碼至少 ${MIN_PASSWORD} 個字元` })
-    if (str(b.name).length > 50) errors.push({ field: 'name', msg: '最多 50 字' })
+    if (tooLong(str(b.name), MAX_LEN.displayName)) errors.push({ field: 'name', msg: `最多 ${MAX_LEN.displayName} 字` })
     return { errors, username, email }
   }
   const createUser = (b: Body, role: UserRecord['role']) => {

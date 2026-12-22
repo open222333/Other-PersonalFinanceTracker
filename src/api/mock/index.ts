@@ -65,7 +65,7 @@ export function createMockTransport({ latencyMs = 300, db = createDb(), publicRe
   registerLedgerRoutes(router, { db, currentUser, scoped, tokenFor, allowRegistration })
 
   // ── accounts ──
-  const accountOut = (book: LedgerContext['book'], a: AccountRecord, balances = accountBalances(book), counts = transactionCounts(book, 'account')) => ({
+  const accountOut = (book: LedgerContext['book'], a: AccountRecord, balances = accountBalances(book, a.id), counts = transactionCounts(book, 'account')) => ({
     ...a,
     balance: fromUnits(balances.get(a.id) ?? 0),
     transaction_count: counts.get(a.id) ?? 0,

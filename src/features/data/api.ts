@@ -17,7 +17,7 @@ export interface ImportRow {
   row: number
   status: 'ok' | 'duplicate' | 'error'
   messages: string[]
-  data?: { date: string; type: TxType; amount: string; account: string; category: string; to_account: string; payee: string }
+  data?: { date: string; type: TxType; amount: string; /** 帳戶幣別（找不到帳戶時為帳本本位幣） */ currency: string; account: string; category: string; to_account: string; payee: string }
 }
 
 export interface ImportResult {

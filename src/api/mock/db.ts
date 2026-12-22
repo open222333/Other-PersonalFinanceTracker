@@ -6,6 +6,8 @@
  * 對應資料庫中帶 ledger_id 的資料表。範例收支以「今天」為基準產生，金額以固定亂數種子產生（每次相同）。
  */
 
+import { toYmd } from '@/lib/date'
+
 export type AccountType = 'cash' | 'bank' | 'credit_card' | 'e_wallet' | 'brokerage' | 'loan'
 export type CategoryKind = 'income' | 'expense'
 export type TxType = 'income' | 'expense' | 'transfer'
@@ -139,8 +141,8 @@ const ACCOUNTS: Pick<AccountRecord, 'name' | 'type' | 'currency' | 'opening_bala
 ]
 
 export const pad = (n: number, len = 2) => String(n).padStart(len, '0')
-/** 本地日期 → YYYY-MM-DD */
-export const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+/** 本地日期 → YYYY-MM-DD（與前端共用 lib/date） */
+export const ymd = toYmd
 
 function seededRandom(seed: number) {
   return () => {

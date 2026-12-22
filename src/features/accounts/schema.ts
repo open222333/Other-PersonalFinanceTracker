@@ -49,6 +49,10 @@ export interface Account extends AccountInput {
   updated_at: string
 }
 
+/** 下拉選單用的帳戶名稱：「玉山（USD）（已封存）」；與本位幣相同時不顯示幣別 */
+export const accountLabel = (a: Pick<Account, 'name' | 'currency' | 'is_archived'>, base?: string) =>
+  `${a.name}${base && a.currency !== base ? `（${a.currency}）` : ''}${a.is_archived ? '（已封存）' : ''}`
+
 export const emptyAccount: AccountInput = {
   name: '',
   type: 'bank',

@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useAccounts } from '@/features/accounts/api'
+import { accountLabel } from '@/features/accounts/schema'
 import { useSession } from '@/features/auth/session'
 import { useBaseCurrency, useCurrentLedger } from '@/features/ledgers/api'
 import { useCategories } from '@/features/categories/api'
@@ -26,10 +27,11 @@ import {
   type ImportResult,
   type ImportRow,
 } from '@/features/data/api'
-import { BANK_AMOUNT_COLUMNS, BANK_FORMATS, buildTransactionTemplate, IMPORT_LIMITS, TX_CSV_COLUMNS } from '@/features/data/format'
+import { BACKUP_MAX_BYTES, BANK_AMOUNT_COLUMNS, BANK_FORMATS, buildTransactionTemplate, IMPORT_LIMITS, TX_CSV_COLUMNS } from '@/features/data/format'
 import { TX_TYPE_LABEL } from '@/features/transactions/schema'
 import { PERIOD_PRESETS } from '@/lib/date'
 import { readTextFile, saveFile } from '@/lib/file'
+import { formatCount } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { errorMessage } from '@/lib/query'
 import { cn } from '@/lib/utils'
@@ -88,12 +90,12 @@ function Stat({ label, value, tone }: { label: string; value: number; tone?: 'ok
       <span
         className={cn(
           'text-lg font-semibold tabular-nums',
-          tone === 'ok' && 'text-emerald-600 dark:text-emerald-400',
+          tone === 'ok' && 'text-positive',
           tone === 'warn' && 'text-amber-600 dark:text-amber-400',
           tone === 'error' && value > 0 && 'text-destructive',
         )}
       >
-        {value.toLocaleString('zh-TW')}
+        {formatCount(value)}
       </span>
     </div>
   )
@@ -181,7 +183,7 @@ function FormatHelp() {
             重複判斷：日期、類型、帳戶、金額、轉入帳戶、對象都與現有收支相同時視為重複；同一檔案內的相同資料不視為重複
           </li>
           <li>
-            上限：{IMPORT_LIMITS.maxRows.toLocaleString()} 筆、{IMPORT_LIMITS.maxBytes / 1024 / 1024} MB。帳戶不會自動建立，請先在
+            上限：{formatCount(IMPORT_LIMITS.maxRows)} 筆、{IMPORT_LIMITS.maxBytes / 1024 / 1024} MB。帳戶不會自動建立，請先在
             <Link to="/accounts" className="text-foreground mx-1 underline underline-offset-4">
               帳戶
             </Link>
@@ -233,7 +235,7 @@ function FormatHelp() {
 }
 
 const STATUS = {
-  ok: { label: '可匯入', icon: CircleCheck, className: 'text-emerald-600 dark:text-emerald-400' },
+  ok: { label: '可匯入', icon: CircleCheck, className: 'text-positive' },
   duplicate: { label: '重複', icon: RotateCcw, className: 'text-amber-600 dark:text-amber-400' },
   error: { label: '錯誤', icon: CircleAlert, className: 'text-destructive' },
 } as const
@@ -283,7 +285,7 @@ function PreviewTable({ rows }: { rows: ImportRow[] }) {
                   </TableCell>
                   <TableCell className="whitespace-nowrap tabular-nums">{d?.date}</TableCell>
                   <TableCell className="whitespace-nowrap">{d && TX_TYPE_LABEL[d.type]}</TableCell>
-                  <TableCell className="text-right whitespace-nowrap tabular-nums">{d?.amount && !Number.isNaN(Number(d.amount)) ? formatMoney(d.amount) : d?.amount}</TableCell>
+                  <TableCell className="text-right whitespace-nowrap tabular-nums">{d?.amount && !Number.isNaN(Number(d.amount)) ? formatMoney(d.amount, d.currency) : d?.amount}</TableCell>
                   <TableCell className="whitespace-nowrap">{d?.account}</TableCell>
                   <TableCell className="whitespace-nowrap">{d?.type === 'transfer' ? `→ ${d.to_account}` : d?.category}</TableCell>
                   <TableCell className="max-w-40 truncate">{d?.payee}</TableCell>
@@ -379,9 +381,9 @@ function ImportCard({ canEdit }: { canEdit: boolean }) {
         {!canEdit ? (
           <p className="text-muted-foreground text-sm">檢視者無法匯入資料。</p>
         ) : done ? (
-          <div role="status" className="flex flex-col items-start gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-4">
+          <div role="status" className="flex flex-col items-start gap-3 rounded-lg border border-positive/30 bg-positive/5 p-4">
             <p className="flex items-center gap-2 font-medium">
-              <CircleCheck className="size-5 text-emerald-600" /> 已匯入 {done.imported.toLocaleString()} 筆收支
+              <CircleCheck className="size-5 text-positive" /> 已匯入 {formatCount(done.imported)} 筆收支
             </p>
             <p className="text-muted-foreground text-sm">
               {[
@@ -414,8 +416,7 @@ function ImportCard({ canEdit }: { canEdit: boolean }) {
                     <SelectItem value={NONE}>依檔案的「帳戶」欄</SelectItem>
                     {(accounts.data ?? []).map((a) => (
                       <SelectItem key={a.id} value={a.id}>
-                        {a.name}
-                        {a.currency !== base ? `（${a.currency}）` : ''}
+                        {accountLabel(a, base)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -517,7 +518,7 @@ function ImportCard({ canEdit }: { canEdit: boolean }) {
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   {preview.errors > 0 && <span className="text-muted-foreground text-sm">修正錯誤後重新選擇檔案，或直接匯入其餘資料</span>}
                   <Button onClick={commit} disabled={!preview.imported || mutation.isPending}>
-                    匯入 {preview.imported.toLocaleString()} 筆
+                    匯入 {formatCount(preview.imported)} 筆
                   </Button>
                 </div>
               </div>
@@ -541,6 +542,11 @@ function RestoreCard({ isOwner }: { isOwner: boolean }) {
   const pick = async (f: File) => {
     setParseError(null)
     mutation.reset()
+    if (f.size > BACKUP_MAX_BYTES) {
+      setBackup(null)
+      setParseError(`檔案超過 ${BACKUP_MAX_BYTES / 1024 / 1024} MB，不像是本系統的備份檔`)
+      return
+    }
     let data: unknown
     try {
       data = JSON.parse((await readTextFile(f)).text)
@@ -553,7 +559,7 @@ function RestoreCard({ isOwner }: { isOwner: boolean }) {
     mutation.mutate({ backup: data, dry_run: true })
   }
   const counts = (c: { accounts: number; categories: number; transactions: number }) =>
-    `帳戶 ${c.accounts}、分類 ${c.categories}、收支 ${c.transactions.toLocaleString()} 筆`
+    `帳戶 ${c.accounts}、分類 ${c.categories}、收支 ${formatCount(c.transactions)} 筆`
 
   return (
     <Card>
@@ -584,7 +590,7 @@ function RestoreCard({ isOwner }: { isOwner: boolean }) {
             )}
             {mutation.data && !mutation.data.dry_run && (
               <p role="status" className="flex items-center gap-2 text-sm font-medium">
-                <CircleCheck className="size-4 text-emerald-600" /> 已還原：{counts(mutation.data.backup)}
+                <CircleCheck className="size-4 text-positive" /> 已還原：{counts(mutation.data.backup)}
               </p>
             )}
             {preview && (

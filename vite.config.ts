@@ -15,9 +15,6 @@ export default defineConfig(({ mode }) => {
       // 開發時把 /api 轉到後端（VITE_API_MOCK=false 時才會用到）
       proxy: { '/api': { target: env.VITE_API_PROXY_TARGET || 'http://localhost:8000', changeOrigin: true } },
     },
-    build: {
-      chunkSizeWarningLimit: 800,
-    },
     test: {
       environment: 'jsdom',
       setupFiles: ['./src/test/setup.ts'],

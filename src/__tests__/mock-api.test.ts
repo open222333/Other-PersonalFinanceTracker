@@ -153,6 +153,23 @@ describe('mock api: transactions', () => {
     expect(ok.status).toBe(201)
     expect(ok.body).toMatchObject({ amount: '120.50', to_account_id: null, tags: ['公司'] })
 
+    // 長度上限與前端表單一致（M2 後端照此實作）
+    const tooLong = await call(t, 'POST', '/transactions', {
+      type: 'expense',
+      date: '2026-11-19',
+      account_id: cash.id,
+      amount: '1',
+      category_id: lunch.id,
+      payee: '店'.repeat(101),
+      note: '字'.repeat(501),
+      tags: ['標籤'.repeat(101)],
+    })
+    expect(fieldErrors(tooLong.body).sort()).toEqual(['note', 'payee', 'tags'])
+    expect(fieldErrors((await call(t, 'POST', '/accounts', { name: '帳'.repeat(51), type: 'cash', currency: 'TWD', opening_balance: '0' })).body)).toEqual(['name'])
+    expect(fieldErrors((await call(t, 'POST', '/categories', { name: '類'.repeat(31), kind: 'expense' })).body)).toEqual(['name'])
+    // emoji 以一個字計算
+    expect((await call(t, 'POST', '/categories', { name: '🍜'.repeat(30), kind: 'expense' })).status).toBe(201)
+
     const before = (await call(t, 'GET', `/accounts/${cash.id}`)).body.balance
     expect((await call(t, 'DELETE', `/transactions/${ok.body.id}`)).status).toBe(204)
     const after = (await call(t, 'GET', `/accounts/${cash.id}`)).body.balance

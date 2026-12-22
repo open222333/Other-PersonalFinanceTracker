@@ -133,6 +133,8 @@ describe('import transactions', () => {
     expect(preview.body).toMatchObject({ dry_run: true, total: 5, imported: 3, errors: 2, created_categories: ['寵物', '寵物/飼料'] })
     expect(preview.body.rows.map((r: { status: string }) => r.status)).toEqual(['ok', 'ok', 'ok', 'error', 'error'])
     expect(preview.body.rows[3]).toMatchObject({ row: 5, messages: ['找不到帳戶「不存在的帳戶」，請先在「帳戶」頁建立'] })
+    // 預覽金額以帳戶幣別顯示；找不到帳戶時用帳本本位幣
+    expect(preview.body.rows.map((r: { data: { currency: string } }) => r.data.currency)).toEqual(['TWD', 'TWD', 'TWD', 'TWD', 'TWD'])
     expect(preview.body.rows[4].messages).toEqual(['日期「2026-13-01」無法辨識', '金額「abc」格式不正確'])
     expect(preview.body.rows[4].data).toMatchObject({ date: '2026-13-01', amount: 'abc' })
     expect(await count()).toBe(before) // 預覽不寫入
@@ -165,6 +167,11 @@ describe('import transactions', () => {
     expect(noAccount.body.detail).toContain('檔案沒有「帳戶」欄位')
     expect((await call('POST', '/ledgers/led_0002/import/transactions', { content: 'x' }, 'mock-token:viewer')).status).toBe(403)
     expect((await call('POST', '/import/transactions', { content: 'x' }, 'mock-token:viewer')).status).toBe(404)
+  })
+
+  it('shows preview amounts in the account currency', async () => {
+    const preview = await importCsv([header, '2026-11-21,收入,3.75,台新 美元帳戶,利息,,,,,'].join('\n'))
+    expect(preview.body.rows[0].data).toMatchObject({ amount: '3.75', currency: 'USD' })
   })
 
   it('requires to_amount for cross-currency transfers', async () => {

@@ -2,7 +2,8 @@
  * Mock 後端的計算邏輯：帳戶餘額、本位幣換算、總覽彙總。
  * 對應真實後端的 services/（CLAUDE.md §5：餘額不存欄位，由期初餘額 + 收支推導）。
  */
-import { FX_TO_BASE, pad, ymd, type AccountType, type LedgerData, type TransactionRecord } from './db'
+import { shiftMonth, toYmd } from '@/lib/date'
+import { FX_TO_BASE, type AccountType, type LedgerData, type TransactionRecord } from './db'
 import { fromUnits, toUnits } from './decimal'
 
 /** 1 單位 currency = ? 單位 base（以新台幣交叉換算） */
@@ -11,11 +12,13 @@ export const fxRate = (currency: string, base: string) => (FX_TO_BASE[currency] 
 /** 外幣 units → 帳本本位幣 units */
 export const toBase = (units: number, currency: string, base: string) => Math.round(units * fxRate(currency, base))
 
-/** 各帳戶目前餘額（units） */
-export function accountBalances(db: LedgerData): Map<string, number> {
-  const bal = new Map(db.accounts.map((a) => [a.id, toUnits(a.opening_balance)]))
-  const addTo = (id: string, units: number) => bal.set(id, (bal.get(id) ?? 0) + units)
+/** 各帳戶目前餘額（units）；指定 onlyId 時只計算該帳戶 */
+export function accountBalances(db: LedgerData, onlyId?: string): Map<string, number> {
+  const accounts = onlyId ? db.accounts.filter((a) => a.id === onlyId) : db.accounts
+  const bal = new Map(accounts.map((a) => [a.id, toUnits(a.opening_balance)]))
+  const addTo = (id: string, units: number) => bal.has(id) && bal.set(id, bal.get(id)! + units)
   for (const t of db.transactions) {
+    if (onlyId && t.account_id !== onlyId && t.to_account_id !== onlyId) continue
     const amount = toUnits(t.amount)
     if (t.type === 'income') addTo(t.account_id, amount)
     else if (t.type === 'expense') addTo(t.account_id, -amount)
@@ -60,14 +63,9 @@ export const flowSummary = (db: LedgerData, rows: TransactionRecord[]) => {
 
 export const monthOf = (date: string) => date.slice(0, 7)
 
-export function shiftMonth(month: string, delta: number) {
-  const [y, m] = month.split('-').map(Number)
-  const d = new Date(y, m - 1 + delta, 1)
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`
-}
 
 /** GET /dashboard/summary */
-export function dashboardSummary(db: LedgerData, month = ymd(new Date()).slice(0, 7)) {
+export function dashboardSummary(db: LedgerData, month = toYmd(new Date()).slice(0, 7)) {
   const balances = accountBalances(db)
   let assets = 0
   let liabilities = 0
@@ -81,7 +79,15 @@ export function dashboardSummary(db: LedgerData, month = ymd(new Date()).slice(0
     } else liabilities += -value
   }
 
-  const inMonth = (m: string) => db.transactions.filter((t) => monthOf(t.date) === m)
+  // 先依月份分組一次，避免每個月重掃全部收支（M2 後端以 SQL GROUP BY 計算）
+  const byMonth = new Map<string, TransactionRecord[]>()
+  for (const t of db.transactions) {
+    const m = monthOf(t.date)
+    const list = byMonth.get(m)
+    if (list) list.push(t)
+    else byMonth.set(m, [t])
+  }
+  const inMonth = (m: string) => byMonth.get(m) ?? []
   const current = sumFlows(db, inMonth(month))
   const previous = sumFlows(db, inMonth(shiftMonth(month, -1)))
 
@@ -109,7 +115,7 @@ export function dashboardSummary(db: LedgerData, month = ymd(new Date()).slice(0
   const TYPE_ORDER: AccountType[] = ['bank', 'cash', 'e_wallet', 'brokerage', 'credit_card', 'loan']
   return {
     base_currency: db.base_currency,
-    as_of: ymd(new Date()),
+    as_of: toYmd(new Date()),
     month,
     net_worth: fromUnits(assets - liabilities),
     assets: fromUnits(assets),

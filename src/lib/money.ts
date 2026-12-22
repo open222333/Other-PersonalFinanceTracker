@@ -23,6 +23,8 @@ export const AMOUNT_RE = /^\d{1,14}(\.\d{1,2})?$/
 /** 可為負數（期初餘額：負債帳戶） */
 export const SIGNED_AMOUNT_RE = /^-?\d{1,14}(\.\d{1,2})?$/
 
+const DECIMAL_RE = /^-?\d+(\.\d+)?$/
+
 const formatters = new Map<string, Intl.NumberFormat>()
 function formatter(currency: string, signed: boolean) {
   const key = `${currency}:${signed}`
@@ -47,8 +49,10 @@ export function formatMoney(
   { signed = false }: { signed?: boolean } = {},
 ): string {
   if (amount === null || amount === undefined || amount === '') return '—'
-  const n = typeof amount === 'number' ? amount : Number(amount)
-  return Number.isFinite(n) ? formatter(currency, signed).format(n) : String(amount)
+  if (typeof amount === 'number') return Number.isFinite(amount) ? formatter(currency, signed).format(amount) : String(amount)
+  // 字串直接交給 Intl（ES2023 以十進位精確格式化），不經過 Number，避免超過 15 位有效數字時失真
+  const s = amount.trim()
+  return DECIMAL_RE.test(s) ? formatter(currency, signed).format(s as `${number}`) : amount
 }
 
 /** 圖表座標軸用的精簡格式（12.3萬） */
@@ -58,7 +62,8 @@ export const formatCompact = (n: number) => compact.format(n)
 /** 後端金額字串 → 數字，只用於圖表繪製（不可再拿來計算） */
 export const chartValue = (amount: string) => Number(amount)
 
-export const isNegative = (amount: string) => Number(amount) < 0
+/** 以字串判斷，不受浮點精度影響（「-0」、「-0.00」不算負數） */
+export const isNegative = (amount: string) => /^\s*-/.test(amount) && /[1-9]/.test(amount)
 
 /** 去掉使用者輸入的千分位逗號與空白 */
 export const cleanAmountInput = (s: string) => s.replace(/[,\s]/g, '')

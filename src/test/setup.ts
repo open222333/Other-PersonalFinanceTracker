@@ -1,9 +1,12 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterEach } from 'vitest'
 
 import { useAuth } from '@/features/auth/store'
 import { useLedgerStore } from '@/features/ledgers/store'
+
+// 第一次載入 lazy 路由（冷快取）可能超過預設的 1 秒，偶爾造成測試失敗
+configure({ asyncUtilTimeout: 3000 })
 
 afterEach(() => {
   cleanup()

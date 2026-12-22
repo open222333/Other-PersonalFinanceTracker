@@ -35,7 +35,7 @@ export function TxAmount({ tx, currency, toCurrency, className }: AmountProps) {
     <span
       className={cn(
         'font-medium whitespace-nowrap tabular-nums',
-        tx.type === 'income' && 'text-emerald-600 dark:text-emerald-400',
+        tx.type === 'income' && 'text-positive',
         tx.type === 'transfer' && 'text-muted-foreground',
         className,
       )}

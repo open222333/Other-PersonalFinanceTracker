@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { formatDay, matchPreset, monthRange, shiftMonth } from '@/lib/date'
-import { AMOUNT_RE, formatMoney, SIGNED_AMOUNT_RE } from '@/lib/money'
+import { AMOUNT_RE, formatMoney, isNegative, SIGNED_AMOUNT_RE } from '@/lib/money'
 import { categoryOptions, type Category } from '@/features/categories/schema'
 import { fromForm, emptyTransactionForm, transactionForm } from '@/features/transactions/schema'
 
@@ -13,6 +13,21 @@ describe('money', () => {
     expect(formatMoney('68000', 'TWD', { signed: true })).toBe('+$68,000')
     expect(formatMoney('3.5', 'USD')).toBe('US$3.50')
     expect(formatMoney(null)).toBe('—')
+  })
+
+  it('formats large amounts exactly (no float rounding)', () => {
+    // 16 位有效數字：經過 Number() 會變成 …999.98 或 …000
+    expect(formatMoney('99999999999999.99', 'USD')).toBe('US$99,999,999,999,999.99')
+    expect(formatMoney('12345678901234.57')).toBe('$12,345,678,901,234.57')
+    expect(formatMoney('abc')).toBe('abc')
+  })
+
+  it('detects negatives from the string', () => {
+    expect(isNegative('-0.01')).toBe(true)
+    expect(isNegative('-99999999999999.99')).toBe(true)
+    expect(isNegative('-0.00')).toBe(false)
+    expect(isNegative('0')).toBe(false)
+    expect(isNegative('120')).toBe(false)
   })
 
   it('validates amount input', () => {

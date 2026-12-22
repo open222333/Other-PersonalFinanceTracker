@@ -48,9 +48,11 @@ interface Props<T> {
   mobileView?: (rows: T[]) => ReactNode
 }
 
+const columnsKey = (id: string) => `pft:table:${id}:columns`
+
 function loadVisibility(id: string): VisibilityState {
   try {
-    return JSON.parse(localStorage.getItem(`table:${id}:columns`) ?? '{}')
+    return JSON.parse(localStorage.getItem(columnsKey(id)) ?? localStorage.getItem(`table:${id}:columns`) ?? '{}')
   } catch {
     return {}
   }
@@ -65,7 +67,8 @@ export function DataTable<T>(props: Props<T>) {
 
   useEffect(() => {
     try {
-      localStorage.setItem(`table:${tableId}:columns`, JSON.stringify(visibility))
+      localStorage.setItem(columnsKey(tableId), JSON.stringify(visibility))
+      localStorage.removeItem(`table:${tableId}:columns`) // 舊鍵名
     } catch {
       /* ignore */
     }
@@ -169,8 +172,19 @@ export function DataTable<T>(props: Props<T>) {
                   <TableRow
                     key={row.id}
                     data-state={row.getIsSelected() ? 'selected' : undefined}
-                    className={props.onRowClick ? 'cursor-pointer' : undefined}
+                    className={props.onRowClick ? 'focus-visible:bg-muted/50 cursor-pointer outline-none' : undefined}
                     onClick={() => props.onRowClick?.(row.original)}
+                    tabIndex={props.onRowClick ? 0 : undefined}
+                    onKeyDown={
+                      props.onRowClick
+                        ? (e) => {
+                            // 只處理列本身取得焦點時；列內的勾選框、按鈕維持原本行為
+                            if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return
+                            e.preventDefault()
+                            props.onRowClick?.(row.original)
+                          }
+                        : undefined
+                    }
                   >
                     {row.getVisibleCells().map((cell) => (
                       <TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>

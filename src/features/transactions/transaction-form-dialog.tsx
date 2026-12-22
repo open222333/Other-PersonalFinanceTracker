@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { useAccounts } from '@/features/accounts/api'
-import type { Account } from '@/features/accounts/schema'
+import { accountLabel } from '@/features/accounts/schema'
 import { useCategories } from '@/features/categories/api'
 import { categoryOptions } from '@/features/categories/schema'
 import { applyServerErrors, isValidationError } from '@/lib/form-errors'
@@ -56,7 +56,6 @@ function loadLast(key: string): Partial<TransactionForm> {
   }
 }
 
-const accountLabel = (a: Account, base: string) => `${a.name}${a.currency !== base ? `（${a.currency}）` : ''}${a.is_archived ? '［已封存］' : ''}`
 
 function FieldError({ message }: { message?: string }) {
   return message ? <p className="text-destructive text-xs">{message}</p> : null

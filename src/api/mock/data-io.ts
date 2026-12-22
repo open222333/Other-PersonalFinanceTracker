@@ -134,7 +134,7 @@ export interface ImportRowResult {
   row: number
   status: 'ok' | 'duplicate' | 'error'
   messages: string[]
-  data?: { date: string; type: TxType; amount: string; account: string; category: string; to_account: string; payee: string }
+  data?: { date: string; type: TxType; amount: string; currency: string; account: string; category: string; to_account: string; payee: string }
 }
 
 const dupKey = (t: Pick<TransactionRecord, 'date' | 'type' | 'account_id' | 'amount' | 'to_account_id' | 'payee'>) =>
@@ -196,7 +196,7 @@ export function importTransactionsCsv(db: LedgerData, content: string, opts: Imp
   const { index } = mapped
   const dataRows = table.slice(headerAt + 1).map((cells, i) => ({ cells, row: headerAt + i + 2 })).filter((r) => !isBlank(r.cells))
   if (!dataRows.length) throw new ImportError('檔案沒有資料列')
-  if (dataRows.length > IMPORT_LIMITS.maxRows) throw new ImportError(`一次最多匯入 ${IMPORT_LIMITS.maxRows.toLocaleString()} 筆`)
+  if (dataRows.length > IMPORT_LIMITS.maxRows) throw new ImportError(`一次最多匯入 ${IMPORT_LIMITS.maxRows.toLocaleString('zh-TW')} 筆`)
 
   const defaultAccount = opts.defaultAccountId ? db.accounts.find((a) => a.id === opts.defaultAccountId) : undefined
   if (opts.defaultAccountId && !defaultAccount) throw new ImportError('選擇的帳戶不存在')
@@ -309,6 +309,7 @@ export function importTransactionsCsv(db: LedgerData, content: string, opts: Imp
       date: date ?? get('date'),
       type: type ?? 'expense',
       amount: signed === null ? amountShown : amount, // 格式錯誤時顯示原始輸入
+      currency: account?.currency ?? work.base_currency, // 金額以帳戶幣別顯示
       account: accountName,
       category: category ? categoryPathName(work, category.id) : parts.join('/'),
       to_account: get('to_account'),

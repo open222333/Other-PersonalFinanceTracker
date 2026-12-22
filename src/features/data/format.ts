@@ -165,6 +165,8 @@ export const buildTransactionTemplate = () => toCsv([TX_CSV_COLUMNS.map((c) => c
 
 /** 匯入限制 */
 export const IMPORT_LIMITS = { maxBytes: 5 * 1024 * 1024, maxRows: 10_000 }
+/** 還原備份的檔案大小上限（前端先擋，避免大檔 JSON.parse 卡住頁面；M2 後端與 nginx 的 client_max_body_size 要一致） */
+export const BACKUP_MAX_BYTES = 20 * 1024 * 1024
 
 export const BACKUP_FORMAT = 'pft-backup'
 export const BACKUP_VERSION = 1
