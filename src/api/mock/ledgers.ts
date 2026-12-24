@@ -133,7 +133,8 @@ export function registerLedgerRoutes(router: MockRouter, { db, currentUser, scop
     else if (b.new_password === b.current_password) errors.push({ field: 'new_password', msg: '新密碼不可與目前的密碼相同' })
     if (errors.length) return invalid(errors)
     user.password = b.new_password as string
-    return undefined
+    // 真實後端會讓舊 token 失效並回傳新的 token（mock 的 token 不變）
+    return json({ access_token: tokenFor(user.username), token_type: 'bearer' })
   })
 
   // ── 帳本 ──

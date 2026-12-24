@@ -7,7 +7,7 @@
 - 架構、資料模型、API 與開發階段：見 [`CLAUDE.md`](./CLAUDE.md)
 - 前端由 Template-ReactDashboard 模板建立（React + Vite + TypeScript + shadcn/ui）
 
-測試環境：Node 22
+測試環境：Node 22、Python 3.12、PostgreSQL 17（後端在 [`backend/`](./backend)）
 
 ## 目前進度
 
@@ -16,13 +16,13 @@
 | M0 | 模板改名、關閉訪客模式、移除範例資源 | ✅ |
 | M1 | 帳戶、分類、收支明細、總覽（前端 + mock API） | ✅ |
 | M1.5 | 多會員與帳本：帳本切換、共用帳本與邀請、帳本角色、會員管理（前端 + mock API） | ✅ |
-| M2 | 後端（FastAPI + PostgreSQL）、前端改接真實 API | 未開始 |
+| M2 | 後端（FastAPI + PostgreSQL）：會員、帳本、帳戶、分類、收支、總覽、匯入匯出；compose 加入 `api`、`db` | ✅ |
 | M3 | 股票投資：標的、交易、持股、股利 | 未開始 |
 | M4 | 自動報價與匯率、淨資產快照、報表 | 未開始 |
 | — | 匯入匯出：收支 CSV、完整備份 JSON（原屬 M5，提前完成） | ✅ |
 | M5 | 預算、定期收支、資料庫備份 | 未開始 |
 
-目前沒有後端，所有資料來自前端內建的 **mock API**（記憶體內，重新整理即重置），內含近 6 個月的範例收支。
+前端可以接**真實後端**（`backend/`，資料存在 PostgreSQL），也可以用前端內建的 **mock API** 單獨開發（`VITE_API_MOCK=true`，記憶體內，重新整理即重置，內含近 6 個月的範例收支）。兩者的端點與回應格式相同：mock 是後端的規格，改 API 時先改 mock 與前端測試，再改後端。
 
 mock 模式的測試帳號（只存在於 `src/api/mock/db.ts`，登入頁不會顯示；密碼與帳號相同）：
 
@@ -32,7 +32,7 @@ mock 模式的測試帳號（只存在於 `src/api/mock/db.ts`，登入頁不會
 | `amy` | 一般會員 | 「我的帳本」（空白）、「家庭共用」（編輯者） |
 | `viewer` | 一般會員 | 「我的帳本」（空白）、「家庭共用」（檢視者，唯讀） |
 
-接上真實後端後由後端管理帳號。
+真實後端沒有任何預設帳號：第一個管理員以 `create_admin` 指令建立（見下方「後端」），其他會員由管理員在「會員管理」建立。
 
 ## 功能（M1）
 
@@ -56,7 +56,54 @@ npm run build        # 輸出 dist/
 npm run check:bundle # 確認正式建置不含 mock 程式碼（CI 也會檢查）
 ```
 
-推送到 `main` 或開 PR 時，GitHub Actions（`.github/workflows/ci.yml`）會跑 typecheck、lint、test、build 與 `check:bundle`。
+推送到 `main` 或開 PR 時，GitHub Actions（`.github/workflows/ci.yml`）會跑前端的 typecheck、lint、test、build 與 `check:bundle`，以及後端的 ruff、`alembic check` 與 pytest（連 PostgreSQL）。
+
+## 後端（`backend/`）
+
+FastAPI + SQLAlchemy 2 + Alembic + PostgreSQL；套件以 [uv](https://docs.astral.sh/uv/) 管理。
+
+```bash
+# 1. 本機資料庫（只綁 127.0.0.1）
+docker run -d --name pft-db -p 127.0.0.1:5432:5432 \
+  -e POSTGRES_USER=pft -e POSTGRES_PASSWORD=pft -e POSTGRES_DB=pft postgres:17-alpine
+docker exec pft-db createdb -U pft pft_test          # 測試用（會被清空）
+
+# 2. 設定與遷移
+cd backend
+cp .env.example .env                                 # 填入 JWT_SECRET（openssl rand -hex 32）
+uv sync
+uv run alembic upgrade head
+uv run python -m app.scripts.create_admin --username <帳號> --email <Email>   # 會詢問密碼
+
+# 3. 啟動（http://localhost:8000/api/v1/health）
+uv run uvicorn app.main:app --reload
+
+# 4. 前端改接真實後端：根目錄的 .env.development.local 設 VITE_API_MOCK=false，再 npm run dev
+#    （Vite 會把 /api 轉到 VITE_API_PROXY_TARGET，預設 http://localhost:8000）
+
+# 測試（TEST_DATABASE_URL 的資料庫會被清空，名稱需含 test）
+TEST_DATABASE_URL=postgresql+psycopg://pft:pft@localhost:5432/pft_test uv run pytest
+uv run ruff check . && uv run ruff format --check .
+```
+
+| 目錄 | 內容 |
+|---|---|
+| `app/main.py` | FastAPI app；所有端點在 `/api/v1` 底下；正式環境不公開 API 文件 |
+| `app/core/` | 設定（環境變數）、資料庫 session、密碼雜湊（argon2）與 JWT、錯誤格式 |
+| `app/models/` | SQLAlchemy models（會員、帳本、成員、邀請、帳戶、分類、收支、匯率） |
+| `app/deps.py` | 登入者、**帳本成員與角色檢查**（非成員 404、角色不足 403）、JSON body |
+| `app/routers/` | `auth`、`ledgers`（帳本 / 成員 / 邀請）、`admin`、`finance`（帳戶 / 分類 / 收支 / 總覽）、`data`（匯入匯出）、`system`（健康檢查、匯率） |
+| `app/services/` | 驗證（與 mock 相同的規則與訊息）、餘額與總覽彙總、CSV 匯入匯出、備份還原 |
+| `alembic/` | 資料庫遷移；改 models 後 `uv run alembic revision --autogenerate -m "說明"` |
+| `tests/` | pytest：帳本隔離（每個帳本端點的 404 / 403）、權限、驗證、計算、匯入匯出 |
+
+重點：
+
+- **帳本隔離**：帳本內的端點一律經過 `ledger_scope()` 取得帳本；收支以複合外鍵 `(ledger_id, account_id)` 參照帳戶，資料庫層也不會參照到別的帳本。新增帳本內的端點後，`tests/test_ledgers.py` 會檢查它是否列入隔離測試
+- **金額**：資料庫 `NUMERIC(20,4)`、程式一律 `Decimal`、API 以字串傳遞，最多兩位小數
+- **登入**：argon2 雜湊；JWT 含 `token_version`，修改 / 重設密碼或停用會員後既有 token 立即失效（修改密碼會換發新 token 給目前裝置）；同一帳號 + IP 連續失敗 5 次鎖 15 分鐘
+- **匯率**：`fx_rates` 表（1 單位外幣 = ? TWD），遷移時寫入預設參考匯率；管理員以 `PUT /api/v1/fx-rates` 更新（`{"date": "2026-12-01", "rates": {"USD": "31.5"}}`），M4 改為自動抓取
+- **還原備份**：主鍵是全域 UUID，還原時一律重新產生 id 並改寫參照，可還原到別的帳本
 
 ## 環境變數
 
@@ -144,7 +191,7 @@ src/
 
 ### 登入與權限
 
-- token 存在 `localStorage`（`pft:auth`）；任何請求回 401 → 清除登入狀態並導向登入頁
+- token 存在 `localStorage`（`pft:auth`）；任何請求回 401 → 清除登入狀態並導向登入頁；修改密碼後後端換發新 token，`changePassword()` 會更新
 - `useSession()` 取得 `{ user, canEdit, isOwner, isAdmin }`：`canEdit` / `isOwner` 依**目前帳本的角色**，`isAdmin` 是全域管理員
 - 帳本內的 API 都在 `/ledgers/{id}/…` 底下：feature 的 hooks 用 `useLedgerId()` 取得目前帳本、以 `ledgerPath()` 組路徑，query key 都包含帳本 id
 - 帳本內的頁面放在 `<RequireLedger />` 底下（`router.tsx`）
@@ -153,12 +200,24 @@ src/
 
 ## Docker
 
+服務：`web`（nginx + 前端）、`api`（FastAPI）、`db`（PostgreSQL 17，資料在 volume `pgdata`）。`api`、`db` 屬於 profile `backend`，在 `.env` 設 `COMPOSE_PROFILES=backend` 才會啟動。
+
 ```bash
-docker compose up -d --build                                  # http://localhost:8080，/api 轉到主機 8000
-VITE_API_MOCK=true docker compose up -d --build               # 沒有後端，以 mock 展示
+VITE_API_MOCK=true docker compose up -d --build               # 只有 web，以 mock 展示（目前上線的方式）
+
+# 啟用真實後端：.env 設定以下變數後
+#   COMPOSE_PROFILES=backend
+#   API_UPSTREAM=http://api:8000
+#   VITE_API_MOCK=false
+#   JWT_SECRET=<openssl rand -hex 32>
+#   POSTGRES_PASSWORD=<openssl rand -hex 24>
+docker compose up -d --build                                  # http://localhost:8080
+docker compose exec api python -m app.scripts.create_admin --username <帳號> --email <Email>
 ```
 
 - 設定放 `.env`（由 `.env.example` 複製，不入版控）；`VITE_*` 是**建置參數**（改了要重新 build），`API_UPSTREAM` 是執行時環境變數
+- `api` 啟動時自動執行 `alembic upgrade head`；只跑一個 worker（1 GB 主機）；`db` 不對外開埠，PostgreSQL 記憶體參數已調小
+- nginx 的 `/api/` 上傳上限 25 MB（還原備份最大 20 MB）
 - `VITE_API_MOCK=true` 時頁面頂端會顯示「示範模式」橫幅（資料不會保存）
 - nginx 對所有回應加上安全標頭（`docker/security-headers.conf`）
 - 只綁 `127.0.0.1`；對外請經反向代理 + HTTPS

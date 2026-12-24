@@ -153,6 +153,10 @@ describe('mock api: transactions', () => {
     expect(ok.status).toBe(201)
     expect(ok.body).toMatchObject({ amount: '120.50', to_account_id: null, tags: ['公司'] })
 
+    // 最多兩位小數（真實後端相同）
+    const threeDp = await call(t, 'POST', '/transactions', { type: 'expense', date: '2026-11-19', account_id: cash.id, amount: '1.234', category_id: lunch.id })
+    expect(fieldErrors(threeDp.body)).toEqual(['amount'])
+
     // 長度上限與前端表單一致（M2 後端照此實作）
     const tooLong = await call(t, 'POST', '/transactions', {
       type: 'expense',

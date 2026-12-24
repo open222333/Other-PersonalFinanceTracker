@@ -1,3 +1,9 @@
+# 服務：web（nginx + 前端）、api（FastAPI）、db（PostgreSQL）
+#
+# - 只有 web 對外，且只綁 127.0.0.1（前面再放反向代理 / Cloudflare）
+# - api、db 放在 profile「backend」：在 .env 設 COMPOSE_PROFILES=backend 才會啟動，
+#   避免還在 mock 模式的部署因缺少 JWT_SECRET 等設定而失敗（啟用步驟見 README「部署」）
+# - 機密（JWT_SECRET、POSTGRES_PASSWORD）只放 .env，不可提交；沒設定時 api / db 會拒絕啟動
 services:
   web:
     build:
@@ -12,9 +18,65 @@ services:
     image: personal-finance-tracker-web:latest
     restart: unless-stopped
     environment:
-      # 後端位址：同一個 compose 用 service 名稱；主機上的服務用 http://host.docker.internal:8000
+      # 後端位址：啟用 backend profile 時設 http://api:8000；主機上的服務用 http://host.docker.internal:8000
       API_UPSTREAM: "${API_UPSTREAM:-http://host.docker.internal:8000}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:${WEB_PORT:-8080}:80"
+    mem_limit: 64m
+
+  api:
+    profiles: [backend]
+    build:
+      context: backend
+      dockerfile: ../docker/Dockerfile.api
+    image: personal-finance-tracker-api:latest
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-pft}:${POSTGRES_PASSWORD:-}@db:5432/${POSTGRES_DB:-pft}"
+      JWT_SECRET: "${JWT_SECRET:-}"
+      JWT_EXPIRE_MINUTES: "${JWT_EXPIRE_MINUTES:-10080}"
+      ALLOW_REGISTRATION: "${ALLOW_REGISTRATION:-false}"
+    depends_on:
+      db:
+        condition: service_healthy
+    # 不對外開埠，只給 web 的 nginx 轉發
+    expose:
+      - "8000"
+    mem_limit: 256m
+
+  db:
+    profiles: [backend]
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-pft}"
+      POSTGRES_USER: "${POSTGRES_USER:-pft}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-}"
+      TZ: Asia/Taipei
+    # 1 GB 主機：調小記憶體參數
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - effective_cache_size=192MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_connections=20
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    # 不開對外埠；備份以 docker compose exec db pg_dump 進行
+    mem_limit: 256m
+
+volumes:
+  pgdata:

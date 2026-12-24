@@ -10,6 +10,8 @@ server {
 
     # API 反向代理（API_UPSTREAM 由環境變數設定，例如 http://api:8000）
     location /api/ {
+        # 匯入 CSV（5 MB）與還原備份（20 MB）以 JSON 傳送；與 backend 的 BACKUP_MAX_BYTES 一致
+        client_max_body_size 25m;
         proxy_pass ${API_UPSTREAM};
         proxy_http_version 1.1;
         proxy_set_header Host $host;

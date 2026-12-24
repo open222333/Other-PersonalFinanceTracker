@@ -30,3 +30,10 @@ docker-compose.override.yml
 
 # ── 真實的銀行匯出檔樣本（含個人財務資料，不可提交）──
 private-samples/
+
+# ── 後端 ──
+backend/.venv/
+backend/.env
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/

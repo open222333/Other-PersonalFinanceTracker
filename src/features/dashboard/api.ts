@@ -9,6 +9,8 @@ import type { AccountType } from '@/features/accounts/schema'
 export interface DashboardSummary {
   base_currency: string
   as_of: string
+  /** 查不到匯率、未計入的幣別（真實後端才有） */
+  missing_fx_rates?: string[]
   month: string
   net_worth: string
   assets: string

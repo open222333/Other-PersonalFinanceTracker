@@ -212,7 +212,9 @@ describe('accounts and admin', () => {
   it('changes password', async () => {
     const wrong = await call('POST', '/auth/change-password', { current_password: 'x', new_password: 'short' }, 'amy')
     expect(fieldErrors(wrong.body)).toEqual(['current_password', 'new_password'])
-    expect((await call('POST', '/auth/change-password', { current_password: 'amy', new_password: 'new-password-1' }, 'amy')).status).toBe(204)
+    const changed = await call('POST', '/auth/change-password', { current_password: 'amy', new_password: 'new-password-1' }, 'amy')
+    expect(changed.status).toBe(200)
+    expect(changed.body.access_token).toBeTruthy()
     expect((await call('POST', '/auth/login', { username: 'amy', password: 'amy' }, '')).status).toBe(401)
     expect((await call('POST', '/auth/login', { username: 'amy@example.com', password: 'new-password-1' }, '')).status).toBe(200)
   })

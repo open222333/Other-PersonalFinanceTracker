@@ -11,9 +11,10 @@
 
 - **M0、M1 已完成**（前端 + mock API）：帳戶、分類、收支明細、總覽、分類管理。進度表見 `README.md`。
 - **匯入匯出已完成**（原屬 M5，提前實作）：收支 CSV 匯入（預覽 → 寫入）/ 匯出、完整備份 JSON 匯出 / 還原。格式規格見 `docs/data-format.md`。
-- **M1.5 多會員與帳本已完成（前端 + mock）**：每人有獨立帳本，可邀請其他會員成為共用帳本（§5.1）。mock 的端點（`src/api/mock/index.ts`、`ledgers.ts`）與隔離測試（`src/__tests__/ledgers.test.ts`）是 M2 後端的規格。
+- **M1.5 多會員與帳本已完成**：每人有獨立帳本，可邀請其他會員成為共用帳本（§5.1）。
+- **M2 後端已完成**（`backend/`：FastAPI + SQLAlchemy 2 + Alembic + PostgreSQL）：會員、帳本、成員、邀請、會員管理、帳戶、分類、收支、總覽、匯入匯出、匯率（手動）。compose 已加入 `api`、`db`（profile `backend`），**尚未部署**：上線的網站仍是 mock 模式。
 - 待辦與待決定事項（含與 StockPulse 串接）見 `TODO.md`。
-- 尚無後端與資料庫：資料來自 `src/api/mock/`（記憶體內，重新整理即重置）。mock 的端點、驗證與回應格式就是 M2 後端要實作的規格。
+- mock API（`src/api/mock/`）仍保留，供前端單獨開發與測試；**mock 是後端的規格**：改 API 時先改 mock 與前端測試，再改後端並讓 `backend/tests/` 通過，兩邊的驗證訊息與回應格式保持一致。
 - 模板的範例資源（projects、analytics、charts 頁）已移除；模板的訪客模式程式碼保留但關閉，所有頁面都在 `<RequireAuth />` 底下。
 
 ## 2. 系統總覽
@@ -32,8 +33,8 @@
 | 層 | 技術 | 說明 |
 |---|---|---|
 | 前端 | React 19、Vite、TypeScript、shadcn/ui、Tailwind v4、React Query、TanStack Table、Recharts、react-hook-form + Zod、zustand | 既有模板，位於 repo 根目錄 |
-| 後端（待確認） | Python、FastAPI、SQLAlchemy 2、Alembic、Pydantic v2、APScheduler | 新增於 `backend/`；`src/api/adapters.ts` 已相容 FastAPI 回應格式 |
-| 資料庫（待確認） | PostgreSQL | 金額需要精確小數（`NUMERIC`） |
+| 後端 | Python 3.12、FastAPI、SQLAlchemy 2.1、Alembic、pydantic-settings、argon2、PyJWT；uv 管理套件；APScheduler（M4） | `backend/`；`src/api/adapters.ts` 已相容 FastAPI 回應格式 |
+| 資料庫 | PostgreSQL 17（需 15 以上：分類名稱唯一性用 `NULLS NOT DISTINCT`） | 金額需要精確小數（`NUMERIC`） |
 | 部署 | Docker Compose：`web`（nginx）+ `api` + `db` | 單機自架，只綁 `127.0.0.1` |
 
 設計前提：**多會員、自架、資料私密**。每位會員的資料以「帳本」隔離，只有帳本成員看得到（§5.1）；關閉訪客模式（`VITE_GUEST_MODE=false`），所有頁面與 API 都需登入。
@@ -60,24 +61,27 @@ Other-PersonalFinanceTracker/
 │   ├── pages/
 │   ├── components/               # ui、layout、charts、data-table、common
 │   ├── hooks/  lib/  router.tsx
-├── backend/                      # 後端（新增）
+├── backend/                      # 後端
 │   ├── app/
-│   │   ├── main.py               # FastAPI app、掛載 router、啟動排程
-│   │   ├── core/                 # config、security（JWT、密碼雜湊）、db session
+│   │   ├── main.py               # FastAPI app、掛載 router（/api/v1）
+│   │   ├── core/                 # config（環境變數）、security（argon2、JWT）、db session、錯誤格式
 │   │   ├── models/               # SQLAlchemy models
-│   │   ├── schemas/              # Pydantic 請求 / 回應
-│   │   ├── routers/              # 每個資源一個檔案
-│   │   ├── services/             # 業務邏輯（持股計算、餘額、報表彙總）
-│   │   ├── providers/            # PriceProvider、FxProvider 實作
-│   │   └── jobs/                 # 排程工作
+│   │   ├── deps.py               # 登入者、帳本成員與角色檢查（ledger_scope）、JSON body
+│   │   ├── routers/              # auth、ledgers、admin、finance、data、system
+│   │   ├── services/             # 驗證、餘額與總覽彙總、CSV 與備份、序列化
+│   │   ├── scripts/              # create_admin
+│   │   ├── providers/            # PriceProvider、FxProvider 實作（M4）
+│   │   └── jobs/                 # 排程工作（M4）
 │   ├── alembic/                  # 資料庫遷移
-│   ├── tests/
-│   └── pyproject.toml
+│   ├── tests/                    # pytest（連 PostgreSQL）
+│   └── pyproject.toml、uv.lock
 ├── docker/                       # Dockerfile（web）、nginx.conf.template、Dockerfile.api
 └── docker-compose.yml            # web + api + db
 ```
 
 前端維持在根目錄（不搬到 `web/`），以便日後對照模板更新。`.dockerignore` 需排除 `backend/`。
+
+後端不使用 Pydantic 請求模型做欄位驗證：驗證寫在 `services/validation.py`，規則與中文訊息和 mock 的 `validate.ts` 一一對應，422 格式與 FastAPI 相同。
 
 ## 4. 功能模組
 
@@ -253,8 +257,8 @@ mock 的範例資料（`src/api/mock/db.ts`）：`admin`（管理員，「我的
 
 | # | 項目 | 目前預設 | 替代方案 |
 |---|---|---|---|
-| 1 | 後端框架 | FastAPI | 沿用 Template-PythonFlaskAPI |
-| 2 | 資料庫 | PostgreSQL | SQLite（最簡單，但需自行處理小數精度） |
+| 1 | 後端框架 | FastAPI（M2 已依此實作） | 沿用 Template-PythonFlaskAPI |
+| 2 | 資料庫 | PostgreSQL（M2 已依此實作） | SQLite（最簡單，但需自行處理小數精度） |
 | 3 | 本位幣與市場 | TWD；台股 + 美股 | 依實際持有調整 |
 | 4 | 成本計算 | 加權平均成本 | FIFO |
 | 5 | 報價 / 匯率來源 | 未定（介面先行，支援手動輸入） | — |
@@ -270,7 +274,7 @@ mock 的範例資料（`src/api/mock/db.ts`）：`admin`（管理員，「我的
 | M0 ✅ | 模板改名（`package.json`、`VITE_APP_NAME`、README）、關閉訪客模式、移除範例資源 |
 | M1 ✅ | 前端 + mock API：帳戶、分類、收支明細、總覽 |
 | M1.5 ✅ | 多會員與帳本（先在 mock 實作，作為 M2 規格）：帳本切換器、帳本設定與成員、邀請、帳本角色權限、資料改以帳本隔離、會員管理 |
-| M2 | 後端骨架：FastAPI、資料庫遷移、登入 / 註冊、帳本與成員；帳戶 / 分類 / 收支 API（帳本隔離）；前端改接真實後端；compose 加入 `api`、`db` |
+| M2 ✅ | 後端骨架：FastAPI、資料庫遷移、登入 / 註冊、帳本與成員；帳戶 / 分類 / 收支 API（帳本隔離）；前端改接真實後端；compose 加入 `api`、`db` |
 | M3 | 投資：標的、交易、持股計算、股利、手動報價 |
 | M4 | 自動報價與匯率、淨資產快照、報表 |
 | M5 | 預算、定期收支、資料庫備份（匯入匯出已提前完成） |
@@ -292,7 +296,21 @@ npm run build
 docker compose up -d --build     # http://localhost:8080
 ```
 
-後端建立後在此補上 `backend/` 的啟動、遷移與測試指令。
+```bash
+# 後端（backend/，Python 3.12 + uv；資料庫設定見 README「後端」）
+cd backend
+uv sync
+uv run alembic upgrade head
+uv run alembic revision --autogenerate -m "說明"   # 改 models 後產生遷移，檢查後提交
+uv run uvicorn app.main:app --reload              # http://localhost:8000/api/v1/health
+uv run python -m app.scripts.create_admin --username <帳號>
+TEST_DATABASE_URL=postgresql+psycopg://pft:pft@localhost:5432/pft_test uv run pytest   # 會清空該資料庫
+uv run ruff check . && uv run ruff format --check .
+
+# 啟用後端的 compose（.env 設 COMPOSE_PROFILES=backend、API_UPSTREAM=http://api:8000、JWT_SECRET、POSTGRES_PASSWORD）
+docker compose up -d --build
+docker compose exec api python -m app.scripts.create_admin --username <帳號>
+```
 
 ## 14. 開發慣例
 
@@ -304,5 +322,7 @@ docker compose up -d --build     # http://localhost:8080
 - 介面文字與 commit 訊息使用繁體中文；程式識別字、API 欄位（snake_case）使用英文。
 - 變動收支或交易後，invalidate 所有相依查詢（帳戶餘額、總覽、報表、持股）。
 - 後端分層：`routers`（HTTP）→ `services`（業務邏輯）→ `models`（資料）；計算邏輯（持股、損益、餘額）必須有單元測試。
+- 帳本內的新端點一律用 `deps.py` 的 `Viewer` / `Editor` / `Owner` 取得帳本，並加入 `backend/tests/test_ledgers.py` 的 `ledger_endpoints()`（漏加時測試會失敗）。
+- 提交前後端需通過 `uv run ruff check .`、`uv run ruff format --check .`、`uv run pytest`；改 models 要附 Alembic 遷移（CI 會跑 `alembic check`）。
 - 提交前需通過 `npm run typecheck`、`npm run lint`、`npm run test`。
 - Git：直接在 `main` 上 commit，不另開分支；只在使用者要求時 commit，不主動 push。commit 訊息用中文。

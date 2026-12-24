@@ -29,6 +29,8 @@ export function fromUnits(units: number, dp = 2): string {
 /** 正規化金額字串（例如 "120" → "120.00"），格式不合回傳 null */
 export function normalize(value: unknown, { allowNegative = false, allowZero = false } = {}): string | null {
   if (typeof value !== 'string' && typeof value !== 'number') return null
+  // 最多兩位小數（與前端 AMOUNT_RE、真實後端一致）
+  if (/\.\d{3,}$/.test(String(value).trim())) return null
   const units = toUnits(value)
   if (Number.isNaN(units)) return null
   if (!allowNegative && units < 0) return null
