@@ -218,7 +218,7 @@ describe('backup', () => {
 })
 
 describe('import bank statements', () => {
-  // 合成資料：欄名依公開資料推測，尚未以銀行實際匯出檔驗證（見 TODO.md）
+  // 合成資料：欄名依公開資料推測，尚未以銀行實際匯出檔驗證（見 doc/todo 分支的 TODO.md）
   const ids = async () => {
     const accounts = (await call('GET', '/accounts')).body.items as { id: string; name: string }[]
     const cats = (await call('GET', '/categories')).body.items as { id: string; name: string }[]

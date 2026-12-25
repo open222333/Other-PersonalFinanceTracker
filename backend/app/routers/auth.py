@@ -24,7 +24,7 @@ def limiter() -> LoginLimiter:
 
 
 def client_ip(request: Request) -> str:
-    # nginx 設定 X-Real-IP（Cloudflare 後的真實 IP 見 TODO.md）
+    # nginx 設定 X-Real-IP（Cloudflare 後的真實 IP 見 doc/todo 分支的 TODO.md）
     return request.headers.get("x-real-ip") or (request.client.host if request.client else "")
 
 

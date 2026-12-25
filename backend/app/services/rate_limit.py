@@ -1,6 +1,6 @@
 """登入失敗次數限制（防暴力破解）。
 
-單一 API 行程（uvicorn 單一 worker，見 TODO.md）時記在記憶體即可；改成多行程時需換成資料庫或 Redis。
+單一 API 行程（uvicorn 單一 worker，見 doc/todo 分支的 TODO.md）時記在記憶體即可；改成多行程時需換成資料庫或 Redis。
 同一「帳號 + IP」在時間窗內失敗達上限後回 429，登入成功即清除紀錄。
 """
 

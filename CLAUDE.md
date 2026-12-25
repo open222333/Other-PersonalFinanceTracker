@@ -13,7 +13,7 @@
 - **匯入匯出已完成**（原屬 M5，提前實作）：收支 CSV 匯入（預覽 → 寫入）/ 匯出、完整備份 JSON 匯出 / 還原。格式規格見 `docs/data-format.md`。
 - **M1.5 多會員與帳本已完成**：每人有獨立帳本，可邀請其他會員成為共用帳本（§5.1）。
 - **M2 後端已完成**（`backend/`：FastAPI + SQLAlchemy 2 + Alembic + PostgreSQL）：會員、帳本、成員、邀請、會員管理、帳戶、分類、收支、總覽、匯入匯出、匯率（手動）。compose 已加入 `api`、`db`（profile `backend`），**尚未部署**：上線的網站仍是 mock 模式。
-- 待辦與待決定事項（含與 StockPulse 串接）見 `TODO.md`。
+- 待辦與待決定事項（含與 StockPulse 串接）放在 **`doc/todo` 分支**的 `TODO.md`（`main` 上沒有這個檔案）：`git show doc/todo:TODO.md` 查看。
 - mock API（`src/api/mock/`）仍保留，供前端單獨開發與測試；**mock 是後端的規格**：改 API 時先改 mock 與前端測試，再改後端並讓 `backend/tests/` 通過，兩邊的驗證訊息與回應格式保持一致。
 - 模板的範例資源（projects、analytics、charts 頁）已移除；模板的訪客模式程式碼保留但關閉，所有頁面都在 `<RequireAuth />` 底下。
 
@@ -326,3 +326,4 @@ docker compose exec api python -m app.scripts.create_admin --username <帳號>
 - 提交前後端需通過 `uv run ruff check .`、`uv run ruff format --check .`、`uv run pytest`；改 models 要附 Alembic 遷移（CI 會跑 `alembic check`）。
 - 提交前需通過 `npm run typecheck`、`npm run lint`、`npm run test`。
 - Git：直接在 `main` 上 commit，不另開分支；只在使用者要求時 commit，不主動 push。commit 訊息用中文。
+- **待辦例外**：`TODO.md` 只存放在 `doc/todo` 分支（只含這一個檔案）。更新待辦時在該分支 commit，不放進 `main`；建議用 worktree 編輯，不必切換主目錄的分支：`git worktree add ../pft-todo doc/todo`（`main` 的工作目錄不受影響）。

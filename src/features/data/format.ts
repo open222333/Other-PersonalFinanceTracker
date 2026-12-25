@@ -123,7 +123,7 @@ export const IGNORED_HEADERS = ['餘額', '帳戶餘額', '交易後餘額', '�
 
 /**
  * 銀行匯出檔辨識（依標題列的欄名）。只影響畫面上顯示的「已辨識」；實際解析一律依欄名對應。
- * verified=false：欄名來自公開資料，尚未以該銀行個人網銀的實際匯出檔驗證（見 TODO.md）。
+ * verified=false：欄名來自公開資料，尚未以該銀行個人網銀的實際匯出檔驗證（見 doc/todo 分支的 TODO.md）。
  */
 export interface BankFormat {
   id: string
