@@ -22,7 +22,9 @@ def admin_user_out(db, u: User) -> dict:
 @router.get("/users")
 def list_users(db: DB, _admin: AdminUser):
     users = db.scalars(select(User).order_by(User.created_at, User.id))
-    items = [admin_user_out(db, u) for u in users]
+    # 一次查出各會員參與的帳本數，避免每位會員各查一次
+    counts = dict(db.execute(select(LedgerMember.user_id, func.count()).group_by(LedgerMember.user_id)).all())
+    items = [{**user_out(u), "ledger_count": counts.get(u.id, 0)} for u in users]
     return {"items": items, "total": len(items)}
 
 

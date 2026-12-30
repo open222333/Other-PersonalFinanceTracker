@@ -43,7 +43,9 @@ RATE = Numeric(20, 8)
 
 
 def utcnow() -> datetime:
-    return datetime.now(UTC)
+    """目前時間（UTC），截到毫秒：與 API、備份的時間精度相同，還原備份後時間與排序完全一致。"""
+    now = datetime.now(UTC)
+    return now.replace(microsecond=now.microsecond // 1000 * 1000)
 
 
 class Base(DeclarativeBase):
