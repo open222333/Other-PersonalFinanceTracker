@@ -161,9 +161,10 @@ StockPulse（`Other-StockPulse`）：公開的台股資訊網站（證交所、�
 
 ## 優化待辦（自動檢查）
 
-最後檢查：2026-12-13 10:38（Asia/Tokyo），對應 commit：b8ffa53
+最後檢查：2027-01-01（台北時間），對應 commit：03849ea
 
 > 由排程自動檢查產生；已列在上方章節的事項不重複（例如 mock 橫幅、CI、nginx 安全標頭、手機版面、分類對應規則）。
+> 2026-12-26、2026-12-29、2027-01-01：依序檢查 b8ffa53..43ce8c9、43ce8c9..cdb9783、cdb9783..03849ea；結果原記在本機的 `docs/優化待辦事項.md`，2027-01-01 併入本檔（標「原 M-／B-」者）。
 
 ### 優化
 
@@ -182,6 +183,10 @@ StockPulse（`Other-StockPulse`）：公開的台股資訊網站（證交所、�
 - [x] **打包體積警告門檻被調高**（已處理：最大 chunk 429 kB，已移除 `chunkSizeWarningLimit` 改回預設 500 kB），可能掩蓋 chunk 過大 — 檔案：`vite.config.ts:19`（`chunkSizeWarningLimit: 800`）— 建議：用 `rollup-plugin-visualizer` 檢查一次，必要時以 `manualChunks` 拆出 recharts / radix，再把門檻調回預設 — 優先度：低 — 加入：2026-12-13
 - [x] **mock 總覽重複掃描全部收支**（已處理：先依月份分組；單一帳戶只算該帳戶的餘額）：`inMonth` 每個月重掃一次（共 8 次），`accountOut` 單筆也重算全部餘額 — 檔案：`src/api/mock/finance.ts:81-89`、`src/api/mock/index.ts:49-53` — 建議：mock 先依月份分組一次；M2 後端以 SQL `GROUP BY` 計算，不要照搬迴圈寫法 — 優先度：低 — 加入：2026-12-13
 - [x] **未使用的模板元件**（已刪除） — 檔案：`src/components/charts/heatmap.tsx`（沒有任何引用）— 建議：刪除，或等報表（M4）需要時再加回 — 優先度：低 — 加入：2026-12-13
+- [ ] **登入失敗限制的記憶體不會釋放，也只有「帳號 + IP」一組上限**（原 B-1）：`_prune` 用 `self._failures[key]`（`defaultdict`），每次登入（含 `retry_after` 查詢）都替新的「帳號|IP」建一個空 deque，時間窗過了也不移除；隨便換帳號名稱打登入就能讓這個 dict 一直長大（api `mem_limit 256m`）。另外沒有「同一 IP 試很多帳號」「同一帳號從很多 IP 試」的上限，擋不住撒密碼式攻擊 — 檔案：`backend/app/services/rate_limit.py`（`_prune`）、`backend/app/routers/auth.py` `login` — 建議：`_prune` 後 deque 空了就 `pop`，`retry_after` 改用 `.get()` 不新增 key；比照 StockPulse `backend/src/api/throttle.py` 加上 IP、帳號兩組上限（三組 key 各自計數）。這套 FastAPI 登入節流兩個專案都有，可抽成 Template — 優先度：中 — 加入：2026-12-29
+- [ ] **修改密碼的「目前的密碼」沒有次數限制**（原 B-2）：拿到 token 的人可以無限次嘗試目前的密碼（每次一個 argon2 比對，也吃 CPU）；StockPulse 對同一動作有 `password:user:{id}` 的限制 — 檔案：`backend/app/routers/auth.py` `change_password` — 建議：失敗時用同一個 limiter 記 `password:{user_id}`，達上限回 429；成功時清除 — 優先度：低 — 加入：2026-12-29
+- [ ] **批次刪除沒有 id 數量上限**（原 B-3）：body 上限 25 MB（nginx），可以帶數十萬個 id 組成一個超長的 `IN` 查詢 — 檔案：`backend/app/routers/finance.py` `bulk_delete`（mock 對應端點同） — 建議：上限例如 500（列表一頁最多 100 筆），超過回 422；mock 與前端測試同步（mock 是規格，CLAUDE.md §1） — 優先度：低 — 加入：2026-12-29
+- [ ] **匯率查詢沒有對應的索引**（原 B-4）：只有 `UNIQUE(date, base, quote)`；`WHERE quote='TWD' AND base IN (…) DISTINCT ON (base) ORDER BY base, date DESC` 用不到它。每次總覽、收支列表（`summary`）都會查，M4 每日自動抓匯率後資料會持續變多 — 檔案：`backend/app/models/__init__.py` `FxRate`、`backend/app/services/finance.py` `latest_rates` — 建議：唯一鍵改成 `(base, quote, date)` 或另加 `(base, quote, date DESC)` 索引，附 Alembic 遷移（CI 會跑 `alembic check`） — 優先度：低 — 加入：2026-12-29
 
 ### 重複功能
 
@@ -191,6 +196,8 @@ StockPulse（`Other-StockPulse`）：公開的台股資訊網站（證交所、�
 - [ ] **常數在前端與 mock 各定義一份**：帳戶類型、幣別、收支類型、類型中文名、本位幣 — 檔案：`src/api/mock/validate.ts:7-9`、`src/api/mock/db.ts:8-10,51`、`src/api/mock/data-io.ts:24`、`src/lib/money.ts:5-7`、`src/features/*/schema.ts` — 建議：mock 直接 import 前端常數，新增幣別時只改一處 — 優先度：低 — 加入：2026-12-13
 - [ ] **分類路徑字串兩份實作**（分隔符分別是 `/` 與 ` › `）— 檔案：`src/api/mock/data-io.ts:38-44`、`src/features/categories/schema.ts:57-63` — 建議：共用一個函式，分隔符當參數 — 優先度：低 — 加入：2026-12-13
 - [ ] **分類下拉、期間下拉各寫兩次** — 檔案：分類 `src/features/transactions/transaction-form-dialog.tsx:243-254`、`src/pages/data.tsx:428-439`；期間 `src/pages/transactions.tsx:296-316`、`src/pages/data.tsx:140-151` — 建議：`CategorySelect`、`PeriodSelect` 元件 — 優先度：低 — 加入：2026-12-13
+- [ ] **「標籤：值」列元件寫兩份**（原 M-2）：M1.5 新增的兩頁各自定義同一個 `Row` — 檔案：`src/pages/ledger.tsx` `Row`、`src/pages/account.tsx` `Row` — 建議：移到 `src/components/common/`（例如 `info-row.tsx`）共用 — 優先度：低 — 加入：2026-12-26
+- [ ] **欄位錯誤元件又多一份**（原 M-3）：與 `transaction-form-dialog.tsx` 的 `FieldError` 相同（「表單欄位寫法不一致」的延伸） — 檔案：`src/pages/admin-users.tsx` `FieldError` — 建議：處理該項時一併收斂到共用元件 — 優先度：低 — 加入：2026-12-26
 
 ### 模板化／規範化
 
@@ -200,6 +207,9 @@ StockPulse（`Other-StockPulse`）：公開的台股資訊網站（證交所、�
 - [ ] **統計小卡有四種寫法** — 檔案：`src/pages/dashboard.tsx:26-55`（StatCard）、`src/pages/accounts.tsx:31-63`（Totals）、`src/pages/transactions.tsx:43-62`（SummaryBar）、`src/pages/data.tsx:83-99`（Stat） — 建議：共用 `StatItem`（標籤、值、語氣色、載入骨架） — 優先度：低 — 加入：2026-12-13
 - [ ] **匯入匯出頁單檔 635 行** — 檔案：`src/pages/data.tsx` — 建議：`FilePicker`、`Section` 移到 `components/common/`；`ImportCard`、`RestoreCard`、`PreviewTable` 移到 `features/data/`，頁面只負責組合（與其他 feature 結構一致） — 優先度：低 — 加入：2026-12-13
 - [x] **筆數格式混用**（已處理：`formatCount()`） `toLocaleString('zh-TW')` 與不帶 locale 的 `toLocaleString()` — 檔案：`src/pages/data.tsx:95,183,382,518,554` — 建議：`lib/money.ts` 或 `lib/format.ts` 加 `formatCount()` — 優先度：低 — 加入：2026-12-13
+- [ ] **query key 有的用工廠、有的寫字面值**（原 M-1）：同一檔案已有 `myInvitationKeys(userId)`、`dashboardKeys` 等工廠，字面值容易在改 key 結構時漏改 — 檔案：`src/features/ledgers/api.ts`（`['me', 'invitations']`、`['dashboard']`、`['transactions']`） — 建議：全部改用各 feature 的 key 工廠；invalidate 時用工廠的根（例如 `myInvitationKeys.all`） — 優先度：中 — 加入：2026-12-26
+- [ ] **帳本設定頁單檔約 500 行**（原 M-4）：帳本資訊、成員、邀請、危險區四張卡片都在同一檔 — 檔案：`src/pages/ledger.tsx` — 建議：卡片移到 `src/features/ledgers/`（`members-card.tsx`、`invite-card.tsx`、`danger-card.tsx`），頁面只組版 — 優先度：低 — 加入：2026-12-26
+- [ ] **localStorage key 前綴不一**（原 M-5）：多帳號共用瀏覽器時不易一次清除；登出時只清 auth — 檔案：`features/auth/store.ts`（`pft:auth`）、`features/ledgers/store.ts`（`pft:ledger`）、`components/data-table/data-table.tsx`（`table:` 舊 key 相容）、`components/theme-provider.tsx` — 建議：統一 `pft:` 前綴並集中在一個 `storageKeys.ts`；登出時清除使用者相關的 key（帳本選擇、上次記帳帳戶） — 優先度：低 — 加入：2026-12-26
 
 ### 推薦實作功能
 
